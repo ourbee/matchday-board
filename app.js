@@ -4,12 +4,14 @@
 'use strict';
 
 const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
-const PROXY = 'https://corsproxy.io/?url=';   // used only if a direct request is blocked
+const LEAGUES_URL = 'https://site.api.espn.com/apis/site/v2/leagues/dropdown?sport=soccer&limit=500';
+const TZ = 'Asia/Kolkata';
 const FULL_REFRESH_MS = 10 * 60 * 1000;      // every 10 minutes
 const LIVE_REFRESH_MS = 60 * 1000;           // every minute while a match is on
 const RESULTS_DAYS = 3;
+const DAY_MS = 86400000;
 
-// Leagues you can browse to pick teams
+// Leagues you can browse to pick teams (the fixtures themselves come from ESPN's "all soccer" feed, one request per day)
 const PICK_LEAGUES = [
   ['ind.1','Indian Super League'], ['ind.2','I-League'],
   ['eng.1','English Premier League'], ['eng.2','English Championship'],
@@ -18,31 +20,8 @@ const PICK_LEAGUES = [
   ['sco.1','Scottish Premiership'], ['tur.1','Turkish Super Lig'], ['ksa.1','Saudi Pro League'],
   ['usa.1','MLS'], ['bra.1','Brazilian Serie A'], ['arg.1','Argentine Liga Profesional'],
   ['mex.1','Liga MX'], ['jpn.1','Japanese J1 League'], ['aus.1','Australian A-League'],
-  ['fifa.world','National teams — World Cup nations'],
-  ['uefa.nations','National teams — Europe'],
-  ['afc.asian.cup','National teams — Asia'],
-  ['conmebol.america','National teams — South America'],
-  ['caf.nations','National teams — Africa'],
-  ['concacaf.gold','National teams — North & Central America'],
+  ['fifa.friendly','National teams (all countries)'],
 ];
-// Cups, continental and international competitions always checked for your teams
-const EXTRA_COMPS = [
-  'uefa.champions','uefa.europa','uefa.europa.conf','uefa.super_cup',
-  'eng.fa','eng.league_cup','eng.charity','esp.copa_del_rey','esp.super_cup',
-  'ita.coppa_italia','ita.super_cup','ger.dfb_pokal','ger.super_cup','fra.coupe_de_france',
-  'ned.knvb_beker','por.taca.portugal','sco.tennents','club.friendly','fifa.cwc',
-  'afc.champions','afc.cup','conmebol.libertadores','conmebol.sudamericana','concacaf.champions',
-  'fifa.friendly','uefa.nations','uefa.euroq','uefa.euro','afc.asian.cup','afc.asian.cupq',
-  'caf.nations','caf.nations_qual','conmebol.america','concacaf.gold','concacaf.nations.league',
-  'fifa.world','fifa.worldq.afc','fifa.worldq.uefa','fifa.worldq.conmebol','fifa.worldq.caf','fifa.worldq.concacaf'
-];
-const COMP_NAMES = Object.fromEntries(PICK_LEAGUES.filter(l => !l[1].startsWith('National')));
-Object.assign(COMP_NAMES, {
-  'uefa.champions':'Champions League','uefa.europa':'Europa League','uefa.europa.conf':'Conference League',
-  'eng.fa':'FA Cup','eng.league_cup':'Carabao Cup','esp.copa_del_rey':'Copa del Rey','ita.coppa_italia':'Coppa Italia',
-  'ger.dfb_pokal':'DFB-Pokal','fra.coupe_de_france':'Coupe de France','fifa.friendly':'International friendly',
-  'uefa.nations':'UEFA Nations League','fifa.world':'FIFA World Cup','afc.asian.cup':'AFC Asian Cup','club.friendly':'Club friendly'
-});
 
 /* ---------- storage ---------- */
 const store = {
@@ -51,28 +30,31 @@ const store = {
 };
 let favs = store.get('favs', []);           // [{id,name,logo,league}]
 let opts = Object.assign({ days: 14, clock: '24', night: true }, store.get('opts', {}));
-let events = store.get('events', []);       // cached parsed events
+let dayCache = store.get('days', {});       // { 'YYYYMMDD': { t: fetchedAt, k: favKey, ev: [parsed events of my teams] } }
+let leagueNames = store.get('leagueNames', null); // { ts, map: { leagueId: name } }
 let lastOk = store.get('lastOk', 0);
+let events = [];
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const safeUrl = u => (typeof u === 'string' && /^https:\/\//.test(u)) ? u : '';
 
-/* ---------- time helpers ---------- */
-const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/* ---------- time helpers (always Asia/Kolkata) ---------- */
+const partsFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+function zp(d) { const o = {}; for (const p of partsFmt.formatToParts(d)) o[p.type] = p.value; return o; }
+function ymd(d) { const p = zp(d); return p.year + p.month + p.day; }
+const dayKey = ymd;
+function hourOf(d) { return Number(zp(d).hour) % 24; }
 function fmtTime(d) {
-  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: opts.clock === '12' }).replace(/\s*(am|pm)/i, (m, x) => ' ' + x.toUpperCase());
+  return d.toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: opts.clock === '12' }).replace(/\s*(am|pm)/i, (m, x) => ' ' + x.toUpperCase());
 }
-function dayKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
 function dayLabel(d) {
-  const now = new Date(), t = new Date(now); t.setDate(now.getDate() + 1);
-  const y = new Date(now); y.setDate(now.getDate() - 1);
-  if (dayKey(d) === dayKey(now)) return 'Today';
-  if (dayKey(d) === dayKey(t)) return 'Tomorrow';
-  if (dayKey(d) === dayKey(y)) return 'Yesterday';
-  return d.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
+  const now = Date.now(), k = dayKey(d);
+  if (k === dayKey(new Date(now))) return 'Today';
+  if (k === dayKey(new Date(now + DAY_MS))) return 'Tomorrow';
+  if (k === dayKey(new Date(now - DAY_MS))) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'short' });
 }
-function ymd(d) { return '' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); }
 function countdown(ms) {
   if (ms <= 0) return 'Kicking off';
   const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
@@ -84,10 +66,10 @@ function countdown(ms) {
 /* ---------- clock ---------- */
 function tickClock() {
   const now = new Date();
-  const parts = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: opts.clock === '12' }).split(/\s+/);
+  const parts = now.toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: opts.clock === '12' }).split(/\s+/);
   $('time').innerHTML = esc(parts[0]) + (parts[1] ? `<small>${esc(parts[1].toUpperCase())}</small>` : '');
-  $('date').textContent = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const h = now.getHours();
+  $('date').textContent = now.toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const h = hourOf(now);
   $('dim').classList.toggle('on', !!opts.night && (h >= 23 || h < 7));
 }
 
@@ -115,39 +97,46 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- fetching ---------- */
-let viaProxy = false;
 async function getJSON(url) {
-  if (!viaProxy) {
-    try {
-      const r = await fetch(url, { cache: 'no-store' });
-      if (r.ok) return await r.json();
-      if (r.status === 400 || r.status === 404) return null;
-    } catch (e) { viaProxy = true; }
-  }
   try {
-    const r = await fetch(PROXY + encodeURIComponent(url), { cache: 'no-store' });
+    const r = await fetch(url, { cache: 'no-store' });
     return r.ok ? await r.json() : null;
   } catch (e) { return null; }
+}
+
+// ESPN lists every competition with a number. We keep that list for 30 days to show competition names.
+async function ensureLeagues() {
+  if (leagueNames && Date.now() - leagueNames.ts < 30 * DAY_MS) return;
+  const data = await getJSON(LEAGUES_URL);
+  if (data && Array.isArray(data.leagues)) {
+    const map = {};
+    data.leagues.forEach(l => { map[l.id] = l.name; });
+    leagueNames = { ts: Date.now(), map };
+    store.set('leagueNames', leagueNames);
+  }
+}
+function compName(ev) {
+  const m = /~l:(\d+)/.exec(ev.uid || '');
+  return (m && leagueNames && leagueNames.map[m[1]]) || '';
 }
 
 function teamOf(c) {
   const t = c.team || {};
   const logo = t.logo || (t.logos && t.logos[0] && t.logos[0].href) || '';
   let score = c.score;
-  if (score && typeof score === 'object') score = score.displayValue ?? score.value;
-  return { id: String(t.id || ''), name: t.shortDisplayName || t.displayName || t.name || '?', logo, score: score == null ? '' : String(score), home: c.homeAway === 'home' };
+  if (score && typeof score === 'object') score = score.displayValue ?? score.value;   // objects in team schedules, strings in scoreboards
+  return { id: String(t.id || ''), name: (t.shortDisplayName || t.displayName || t.name || '?').trim(), logo, score: score == null ? '' : String(score), home: c.homeAway === 'home' };
 }
-function parseEvent(ev, slug, compName) {
+function parseEvent(ev) {
   const comp = ev.competitions && ev.competitions[0];
   if (!comp || !comp.competitors) return null;
   const teams = comp.competitors.map(teamOf);
   teams.sort((a, b) => (b.home ? 1 : 0) - (a.home ? 1 : 0));
   const st = (comp.status || ev.status || {});
   const type = st.type || {};
-  const name = compName || (ev.league && ev.league.name) || COMP_NAMES[slug] || '';
   return {
-    id: String(ev.id), date: ev.date, slug,
-    comp: name,
+    id: String(ev.id), date: ev.date,
+    comp: compName(ev),
     state: type.state || 'pre',               // pre | in | post
     detail: type.shortDetail || type.detail || '',
     clock: st.displayClock || '',
@@ -158,56 +147,70 @@ function parseEvent(ev, slug, compName) {
 }
 
 function favIds() { return new Set(favs.map(f => String(f.id))); }
+function favKey() { return favs.map(f => String(f.id)).sort().join(','); }
 
-async function fetchScoreboard(slug, from, to) {
-  const data = await getJSON(`${BASE}${slug}/scoreboard?dates=${ymd(from)}-${ymd(to)}&limit=500`);
-  if (!data || !data.events) return [];
-  const cname = data.leagues && data.leagues[0] && data.leagues[0].name;
-  return data.events.map(e => parseEvent(e, slug, cname)).filter(Boolean);
+// One request gives every soccer match of one day. We keep only the matches of my teams.
+async function fetchDay(key) {
+  const data = await getJSON(`${BASE}all/scoreboard?dates=${key}&limit=1000`);
+  if (!data || !Array.isArray(data.events)) return null;
+  const ids = favIds();
+  return data.events.map(parseEvent).filter(e => e && (ids.has(e.home.id) || ids.has(e.away.id)));
 }
-async function fetchTeamSchedule(f, fixture) {
-  const data = await getJSON(`${BASE}${f.league}/teams/${f.id}/schedule${fixture ? '?fixture=true' : ''}`);
-  if (!data || !data.events) return [];
-  return data.events.map(e => parseEvent(e, f.league, null)).filter(Boolean);
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const j = i++; out[j] = await fn(items[j]); }
+  }));
+  return out;
+}
+function buildEvents() {
+  const k = favKey(), now = Date.now();
+  const from = now - RESULTS_DAYS * DAY_MS, to = now + (Number(opts.days) + 1) * DAY_MS;
+  const map = new Map();
+  for (const key of Object.keys(dayCache).sort()) {
+    const c = dayCache[key];
+    if (!c || c.k !== k) continue;
+    for (const e of c.ev) { const t = new Date(e.date).getTime(); if (t >= from && t <= to) map.set(e.id, e); }
+  }
+  return [...map.values()].sort((a, b) => new Date(a.date) - new Date(b.date));
 }
 
 let refreshing = false, liveTimer = null;
-async function refresh(onlySlugs) {
-  if (refreshing || !favs.length) { render(); return; }
+async function refresh(live) {
+  if (refreshing) return;
+  if (!favs.length) { events = []; render(); return; }
   refreshing = true; $('refreshBtn').classList.add('spin');
-  if (!onlySlugs) viaProxy = false;
-  const from = new Date(); from.setDate(from.getDate() - RESULTS_DAYS);
-  const to = new Date(); to.setDate(to.getDate() + Number(opts.days));
-  const ids = favIds();
-  const slugs = onlySlugs || [...new Set([...favs.map(f => f.league), ...EXTRA_COMPS])];
-  const jobs = slugs.map(s => fetchScoreboard(s, from, to));
-  if (!onlySlugs) favs.forEach(f => jobs.push(fetchTeamSchedule(f, true), fetchTeamSchedule(f, false)));
-  const results = await Promise.all(jobs.map(j => j.catch(() => [])));
-  const got = results.flat();
-  let anyData = results.some(r => r.length);
-  const map = new Map(onlySlugs ? events.map(e => [e.id, e]) : []);
-  for (const e of got) {
-    if (!ids.has(e.home.id) && !ids.has(e.away.id)) continue;
-    const t = new Date(e.date);
-    if (t < from || t > new Date(to.getTime() + 86400000)) continue;
-    const prev = map.get(e.id);
-    // prefer scoreboard data (has live clock) and a real competition name
-    if (!prev || (e.comp && !prev.comp) || e.state !== 'pre' || prev.state === 'pre') map.set(e.id, Object.assign({}, prev, e, { comp: e.comp || (prev && prev.comp) || '' }));
-  }
-  if (anyData || onlySlugs) {
-    events = [...map.values()].sort((a, b) => new Date(a.date) - new Date(b.date));
-    lastOk = Date.now();
-    store.set('events', events); store.set('lastOk', lastOk);
-  }
+  let failed = false;
+  try {
+    await ensureLeagues();
+    const k = favKey(), now = Date.now(), days = Number(opts.days);
+    // ESPN counts days in its own time zone, so ask for one extra day at each end
+    const lo = live ? -1 : -(RESULTS_DAYS + 1), hi = live ? 0 : days + 1;
+    const todo = [];
+    for (let o = lo; o <= hi; o++) {
+      const key = ymd(new Date(now + o * DAY_MS)), c = dayCache[key];
+      const ttl = live ? 0 : (o >= -1 && o <= 1) ? 9 * 60000 : o >= 2 ? 3 * 3600000 : 12 * 3600000;
+      if (!c || c.k !== k || now - c.t >= ttl) todo.push(key);
+    }
+    const res = await pool(todo, 5, fetchDay);
+    res.forEach((ev, i) => { if (ev) dayCache[todo[i]] = { t: now, k, ev }; });
+    failed = todo.length > 0 && !res.some(Boolean);
+    const keep = new Set();
+    for (let o = -(RESULTS_DAYS + 1); o <= days + 1; o++) keep.add(ymd(new Date(now + o * DAY_MS)));
+    for (const key of Object.keys(dayCache)) if (!keep.has(key)) delete dayCache[key];
+    store.set('days', dayCache);
+    if (!failed) { lastOk = now; store.set('lastOk', lastOk); }
+  } catch (e) { failed = true; }
+  events = buildEvents();
   refreshing = false; $('refreshBtn').classList.remove('spin');
-  render(anyData || onlySlugs ? null : 'Could not reach the match feed — showing saved fixtures.');
+  render(failed ? 'Could not reach the match feed — showing saved fixtures.' : null);
   scheduleLive();
 }
 function scheduleLive() {
   clearTimeout(liveTimer);
   const now = Date.now();
-  const hot = events.filter(e => e.state === 'in' || (e.state === 'pre' && new Date(e.date) - now < 15 * 60000 && new Date(e.date) - now > -3 * 3600000));
-  if (hot.length) liveTimer = setTimeout(() => refresh([...new Set(hot.map(e => e.slug))]), LIVE_REFRESH_MS);
+  const hot = events.some(e => e.state === 'in' || (e.state === 'pre' && new Date(e.date) - now < 15 * 60000 && new Date(e.date) - now > -3 * 3600000));
+  if (hot) liveTimer = setTimeout(() => refresh(true), LIVE_REFRESH_MS);
 }
 
 /* ---------- rendering ---------- */
@@ -267,7 +270,7 @@ function render(errMsg) {
   $('resultsBox').hidden = !favs.length;
   const st = $('status');
   st.classList.toggle('err', !!errMsg);
-  st.textContent = errMsg || (lastOk ? `Updated ${new Date(lastOk).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: opts.clock === '12' })} · ${tz}` : '');
+  st.textContent = errMsg || (lastOk ? `Updated ${fmtTime(new Date(lastOk))} · ${TZ}` : '');
 }
 function tickCountdown() {
   const c = document.getElementById('countdown');
@@ -339,7 +342,7 @@ function openDrawer() {
 }
 function closeDrawer() {
   $('drawer').hidden = true;
-  if (dirty) { dirty = false; events = events.filter(e => favIds().has(e.home.id) || favIds().has(e.away.id)); refresh(); }
+  if (dirty) { dirty = false; events = buildEvents(); refresh(); }
   else render();
 }
 
@@ -369,6 +372,7 @@ $('splash').addEventListener('click', () => { $('splash').hidden = true; keepAwa
 // tapping anywhere re-asserts keep-awake (cheap and harmless)
 document.addEventListener('click', () => { if (!wakeLock && !usingVideo) keepAwake(); }, true);
 
+events = buildEvents();   // show the last saved fixtures at once, also when offline
 tickClock(); showAwake(); render();
 // try keep-awake straight away; if iPadOS allows it, skip the start screen
 if ('wakeLock' in navigator) navigator.wakeLock.request('screen').then(l => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; showAwake(); }); $('splash').hidden = true; showAwake(); }).catch(() => {});
