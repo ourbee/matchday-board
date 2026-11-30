@@ -37,6 +37,11 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
 .icon-btn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);display:grid;place-items:center;cursor:pointer}
 .icon-btn svg{width:22px;height:22px}
 .icon-btn.spin svg{animation:spin 1s linear infinite}
+.btn-main,.btn-sec{display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 20px;border-radius:14px;font-weight:600;font-size:17px;cursor:pointer}
+.btn-main{border:0;background:var(--chalk);color:var(--bg)}
+.btn-sec{border:1px solid var(--line);background:var(--bg2)}
+.btn-main svg,.btn-sec svg{width:22px;height:22px;flex:none}
+.btn-sec.spin svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #8fe3ad;outline-offset:2px}
 
@@ -67,6 +72,13 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .empty{padding:28px 6px;text-align:center;color:var(--mute)}
 .empty h3{color:var(--ink);font-size:30px;margin-bottom:8px}
 .big-btn{margin-top:16px;min-height:52px;padding:0 26px;border-radius:14px;border:0;background:var(--chalk);color:var(--bg);font-weight:600;font-size:17px;cursor:pointer}
+
+/* following line + first-run steps */
+.following{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:16px;color:var(--mute);font-size:16px}
+.following b{color:var(--ink);font-weight:600}
+.link-btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:15px;font-weight:600;cursor:pointer}
+.steps{text-align:left;display:inline-block;margin:10px auto 0;padding-left:1.4em;color:var(--ink);font-size:22px;line-height:1.7}
+.steps li::marker{color:var(--mute);font-weight:700}
 
 /* list */
 .list-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:28px 0 6px}
@@ -113,12 +125,17 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .field{display:grid;gap:6px;font-size:14px;color:var(--mute)}
 .field input,.field select,.opt select{min-height:46px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 12px;color:var(--ink);width:100%}
 .hint{color:var(--mute);font-size:14px;margin:12px 0 6px;min-height:1.2em}
-.team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
 .tbtn{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);text-align:left;cursor:pointer;font-size:15px}
 .tbtn img{width:28px;height:28px;object-fit:contain;flex:none}
 .tbtn small{display:block;color:var(--mute);font-size:12px}
 .tbtn.on{background:var(--chalk);color:var(--bg);border-color:var(--chalk)}
 .tbtn.on small{color:#355}
+.tbtn .add{margin-left:auto;font-size:14px;font-weight:700;white-space:nowrap;padding-left:8px}
+.intro{color:var(--ink);font-size:17px;line-height:1.5;margin:0 0 4px}
+.fine2{color:var(--mute);font-size:14px;margin:0 0 10px}
+.field.browse{margin-top:14px}
+.field input[type=search]{min-height:56px;font-size:19px}
 .opts{display:grid;gap:12px}
 .opt{display:grid;gap:6px;font-size:14px;color:var(--mute)}
 .opt.check{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--ink);font-size:15px}

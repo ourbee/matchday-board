@@ -11,24 +11,15 @@ const LIVE_REFRESH_MS = 60 * 1000;           // every minute while a match is on
 const RESULTS_DAYS = 3;
 const DAY_MS = 86400000;
 
-// Leagues you can browse to pick teams (the fixtures themselves come from ESPN's "all soccer" feed, one request per day)
-const PICK_LEAGUES = [
-  ['ind.1','Indian Super League'], ['ind.2','I-League'],
-  ['eng.1','English Premier League'], ['eng.2','English Championship'],
-  ['esp.1','Spanish La Liga'], ['ita.1','Italian Serie A'], ['ger.1','German Bundesliga'],
-  ['fra.1','French Ligue 1'], ['por.1','Portuguese Primeira Liga'], ['ned.1','Dutch Eredivisie'],
-  ['sco.1','Scottish Premiership'], ['tur.1','Turkish Super Lig'], ['ksa.1','Saudi Pro League'],
-  ['usa.1','MLS'], ['bra.1','Brazilian Serie A'], ['arg.1','Argentine Liga Profesional'],
-  ['mex.1','Liga MX'], ['jpn.1','Japanese J1 League'], ['aus.1','Australian A-League'],
-  ['fifa.friendly','National teams (all countries)'],
-];
+// The teams and competitions that you can pick come from teams.json (built by tools/build-teams.js).
 
 /* ---------- storage ---------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('md_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('md_' + k, JSON.stringify(v)); } catch {} }
 };
-let favs = store.get('favs', []);           // [{id,name,logo,league}]
+let favs = store.get('favs', []);           // teams I follow: [{id,name,logo,league}]
+let comps = store.get('comps', []);         // whole competitions I follow: [{id,name}]
 let opts = Object.assign({ days: 14, clock: '24', night: true }, store.get('opts', {}));
 let dayCache = store.get('days', {});       // { 'YYYYMMDD': { t: fetchedAt, k: favKey, ev: [parsed events of my teams] } }
 let leagueNames = store.get('leagueNames', null); // { ts, map: { leagueId: name } }
@@ -115,9 +106,10 @@ async function ensureLeagues() {
     store.set('leagueNames', leagueNames);
   }
 }
+function leagueId(ev) { const m = /~l:(\d+)/.exec(ev.uid || ''); return m ? m[1] : ''; }
 function compName(ev) {
-  const m = /~l:(\d+)/.exec(ev.uid || '');
-  return (m && leagueNames && leagueNames.map[m[1]]) || '';
+  const id = leagueId(ev);
+  return (id && leagueNames && leagueNames.map[id]) || '';
 }
 
 function teamOf(c) {
@@ -136,6 +128,7 @@ function parseEvent(ev) {
   const type = st.type || {};
   return {
     id: String(ev.id), date: ev.date,
+    lid: leagueId(ev),
     comp: compName(ev),
     state: type.state || 'pre',               // pre | in | post
     detail: type.shortDetail || type.detail || '',
@@ -147,14 +140,16 @@ function parseEvent(ev) {
 }
 
 function favIds() { return new Set(favs.map(f => String(f.id))); }
-function favKey() { return favs.map(f => String(f.id)).sort().join(','); }
+function compIds() { return new Set(comps.map(c => String(c.id))); }
+function favKey() { return favs.map(f => String(f.id)).sort().join(',') + '|' + comps.map(c => String(c.id)).sort().join(','); }
+function isMine(e, ids, cids) { return ids.has(e.home.id) || ids.has(e.away.id) || cids.has(e.lid); }
 
 // One request gives every soccer match of one day. We keep only the matches of my teams.
 async function fetchDay(key) {
   const data = await getJSON(`${BASE}all/scoreboard?dates=${key}&limit=1000`);
   if (!data || !Array.isArray(data.events)) return null;
-  const ids = favIds();
-  return data.events.map(parseEvent).filter(e => e && (ids.has(e.home.id) || ids.has(e.away.id)));
+  const ids = favIds(), cids = compIds();
+  return data.events.map(parseEvent).filter(e => e && isMine(e, ids, cids));
 }
 async function pool(items, n, fn) {
   const out = new Array(items.length); let i = 0;
@@ -178,7 +173,7 @@ function buildEvents() {
 let refreshing = false, liveTimer = null;
 async function refresh(live) {
   if (refreshing) return;
-  if (!favs.length) { events = []; render(); return; }
+  if (!favs.length && !comps.length) { events = []; render(); return; }
   refreshing = true; $('refreshBtn').classList.add('spin');
   let failed = false;
   try {
@@ -220,14 +215,16 @@ function crest(t, cls) {
 }
 function renderHero() {
   const now = Date.now(), ids = favIds();
-  if (!favs.length) {
-    $('hero').innerHTML = `<div class="empty"><h3>Pick your teams</h3><p>Add the clubs and national sides you follow, and their next matches will appear here.</p><button class="big-btn" id="heroAdd" type="button">Add teams</button></div>`;
+  if (!favs.length && !comps.length) {
+    $('hero').innerHTML = `<div class="empty"><h3>Welcome to Matchday Board</h3><p>Choose the football teams that you follow. It takes 3 steps:</p>
+      <ol class="steps"><li>Tap the white button “Add teams”.</li><li>Type a team name, for example “Arsenal”.</li><li>Tap the team. Then tap “Done”.</li></ol>
+      <div><button class="big-btn" id="heroAdd" type="button">Add teams</button></div></div>`;
     $('heroAdd').onclick = openDrawer; return;
   }
   const live = events.find(e => e.state === 'in');
   const next = live || events.find(e => e.state === 'pre' && new Date(e.date) > now - 3 * 3600000);
   if (!next) {
-    $('hero').innerHTML = `<div class="empty"><h3>No matches in the next ${esc(opts.days)} days</h3><p>Try a longer window in settings, or add more teams.</p></div>`; return;
+    $('hero').innerHTML = `<div class="empty"><h3>No matches in the next ${esc(opts.days)} days</h3><p>Your teams have no match in this time. Tap “My teams” to add more teams, or to show more days.</p></div>`; return;
   }
   const d = new Date(next.date);
   const side = t => `<div class="side${ids.has(t.id) ? ' fav' : ''}">${crest(t, 'crest')}<div class="nm">${esc(t.name)}</div></div>`;
@@ -260,14 +257,23 @@ function renderRows(list, isResult) {
     return `<div class="row${isResult ? ' res' : ''}">${t}<div class="teams">${teamSpan(e.home, ids, showScore)}<span class="vs">${showScore ? '' : 'v'}</span>${teamSpan(e.away, ids, showScore)}</div><div class="meta">${esc(e.comp)}</div></div>`;
   }).join('')}</div>`).join('');
 }
+function renderFollowing() {
+  const has = favs.length || comps.length;
+  $('settingsTxt').textContent = has ? 'My teams' : 'Add teams';
+  $('drawerTitle').textContent = 'My teams';
+  if (!has) { $('following').innerHTML = ''; return; }
+  const names = favs.map(f => esc(f.name)).concat(comps.map(c => esc(c.name) + ' (all matches)'));
+  $('following').innerHTML = `<span>Following:</span> <b>${names.join(' · ')}</b> <button class="link-btn" id="changeBtn" type="button">Add or remove</button>`;
+  $('changeBtn').onclick = openDrawer;
+}
 function render(errMsg) {
-  renderHero();
-  const now = Date.now();
+  renderHero(); renderFollowing();
+  const now = Date.now(), has = favs.length || comps.length;
   const upcoming = events.filter(e => e.state !== 'post' && !(e.state === 'pre' && new Date(e.date) < now - 3 * 3600000));
   const past = events.filter(e => e.state === 'post').reverse();
-  $('fixtures').innerHTML = !favs.length ? '' : upcoming.length ? renderRows(upcoming, false) : `<p class="none">Nothing scheduled yet in this window.</p>`;
+  $('fixtures').innerHTML = !has ? '' : upcoming.length ? renderRows(upcoming, false) : `<p class="none">Nothing scheduled yet in this window.</p>`;
   $('results').innerHTML = past.length ? renderRows(past, true) : `<p class="none">No results in the last ${RESULTS_DAYS} days.</p>`;
-  $('resultsBox').hidden = !favs.length;
+  $('resultsBox').hidden = !has;
   const st = $('status');
   st.classList.toggle('err', !!errMsg);
   st.textContent = errMsg || (lastOk ? `Updated ${fmtTime(new Date(lastOk))} · ${TZ}` : '');
@@ -277,79 +283,112 @@ function tickCountdown() {
   if (c) c.textContent = countdown(Number(c.dataset.t) - Date.now());
 }
 
-/* ---------- settings drawer ---------- */
-const teamCache = {};
-async function loadLeagueTeams(slug) {
-  if (teamCache[slug]) return teamCache[slug];
-  const data = await getJSON(`${BASE}${slug}/teams`);
-  const list = (data && data.sports && data.sports[0] && data.sports[0].leagues && data.sports[0].leagues[0] && data.sports[0].leagues[0].teams || [])
-    .map(x => x.team).filter(Boolean)
-    .map(t => ({ id: String(t.id), name: t.displayName || t.shortDisplayName, logo: (t.logos && t.logos[0] && t.logos[0].href) || '', league: slug }));
-  list.sort((a, b) => a.name.localeCompare(b.name));
-  if (list.length) teamCache[slug] = list;
-  return list;
+/* ---------- settings drawer: pick teams and competitions ---------- */
+const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+let TEAMS = null;   // { leagues: [...], teams: [{id,name,short,logo,li,key}] }
+async function loadTeams() {
+  if (TEAMS) return TEAMS;
+  const d = await getJSON('teams.json');
+  if (d && Array.isArray(d.teams) && Array.isArray(d.leagues)) {
+    TEAMS = {
+      leagues: d.leagues,
+      teams: d.teams.map(t => ({ id: String(t[0]), name: t[1], short: t[2], li: t[4], key: norm(t[1] + ' ' + t[2]),
+        logo: t[3] ? (/^https?:/.test(t[3]) ? t[3] : d.logoPrefix + t[3]) : '' }))
+    };
+  }
+  return TEAMS;
 }
-function leagueName(slug) { const l = PICK_LEAGUES.find(x => x[0] === slug); return l ? l[1] : slug; }
+function subtitle(t) {
+  const l = TEAMS.leagues[t.li];
+  return !l ? '' : l.kind === 'international' ? 'National team' : l.name;
+}
+function chip(logo, name, attr, id) {
+  return `<span class="chip">${safeUrl(logo) ? `<img src="${esc(safeUrl(logo))}" alt="">` : ''}${esc(name)}<button type="button" ${attr}="${esc(id)}" aria-label="Remove ${esc(name)}">×</button></span>`;
+}
 function renderMyTeams() {
-  $('myTeams').innerHTML = favs.length ? favs.map(f => `<span class="chip">${safeUrl(f.logo) ? `<img src="${esc(safeUrl(f.logo))}" alt="">` : ''}${esc(f.name)}<button type="button" data-rm="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button></span>`).join('')
-    : `<p class="none">No teams yet. Search or browse below and tap a team to add it.</p>`;
+  $('myTeams').innerHTML = favs.length ? favs.map(f => chip(f.logo, f.name, 'data-rm', f.id)).join('')
+    : `<p class="none">No teams yet. Type a name below and tap the team.</p>`;
+  $('myComps').innerHTML = comps.length ? comps.map(c => chip('', c.name, 'data-rmc', c.id)).join('')
+    : `<p class="none">None. This is fine for most people.</p>`;
 }
-function renderTeamGrid(list, showLeague) {
+function renderTeamGrid(list) {
   const ids = favIds();
-  $('teamGrid').innerHTML = list.map((t, i) => `<button type="button" class="tbtn${ids.has(t.id) ? ' on' : ''}" data-i="${i}">${safeUrl(t.logo) ? `<img src="${esc(safeUrl(t.logo))}" alt="" loading="lazy">` : ''}<span>${esc(t.name)}${showLeague ? `<small>${esc(leagueName(t.league))}</small>` : ''}</span></button>`).join('');
+  $('teamGrid').innerHTML = list.map((t, i) => {
+    const on = ids.has(t.id);
+    return `<button type="button" class="tbtn${on ? ' on' : ''}" data-i="${i}">${safeUrl(t.logo) ? `<img src="${esc(safeUrl(t.logo))}" alt="" loading="lazy">` : ''}<span>${esc(t.name)}<small>${esc(subtitle(t))}</small></span><b class="add">${on ? '✓ Added' : '+ Add'}</b></button>`;
+  }).join('');
   $('teamGrid').__list = list;
 }
 async function browseLeague() {
-  const slug = $('leagueSel').value;
-  if (!slug) { $('teamGrid').innerHTML = ''; $('pickHint').textContent = ''; return; }
+  const v = $('leagueSel').value;
+  if (!v) { $('teamGrid').innerHTML = ''; $('pickHint').textContent = ''; return; }
   $('search').value = '';
-  $('pickHint').textContent = 'Loading teams…';
-  const list = await loadLeagueTeams(slug);
-  $('pickHint').textContent = list.length ? 'Tap a team to add or remove it.' : 'Could not load this list right now. Check the internet connection and try again.';
-  renderTeamGrid(list, false);
+  if (!await loadTeams()) { $('pickHint').textContent = 'Could not load the team list. Check the internet connection and try again.'; return; }
+  const list = TEAMS.teams.filter(t => v === 'nat' ? TEAMS.leagues[t.li].kind === 'international' : String(t.li) === v)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  $('pickHint').textContent = 'Tap a team to add it. Tap it again to remove it.';
+  renderTeamGrid(list);
 }
-let searchTimer = null, allLoaded = false;
 async function doSearch() {
-  const q = $('search').value.trim().toLowerCase();
-  if (q.length < 2) { $('teamGrid').innerHTML = ''; $('pickHint').textContent = ''; return; }
+  const q = norm($('search').value).trim();
   $('leagueSel').value = '';
-  if (!allLoaded) {
-    $('pickHint').textContent = 'Looking through all leagues… (first search takes a few seconds)';
-    await Promise.all(PICK_LEAGUES.map(l => loadLeagueTeams(l[0]).catch(() => [])));
-    allLoaded = true;
-  }
-  const seen = new Set(), hits = [];
-  for (const l of PICK_LEAGUES) for (const t of (teamCache[l[0]] || [])) {
-    if (t.name.toLowerCase().includes(q) && !seen.has(t.id)) { seen.add(t.id); hits.push(t); }
-  }
-  $('pickHint').textContent = hits.length ? 'Tap a team to add or remove it.' : 'No team found with that name. Try browsing the league instead.';
-  renderTeamGrid(hits.slice(0, 40), true);
+  if (q.length < 2) { $('teamGrid').innerHTML = ''; $('pickHint').textContent = q ? 'Type at least 2 letters.' : ''; return; }
+  if (!await loadTeams()) { $('pickHint').textContent = 'Could not load the team list. Check the internet connection and try again.'; return; }
+  const words = q.split(/\s+/);
+  const hits = TEAMS.teams.filter(t => words.every(w => t.key.includes(w)))
+    .map(t => ({ t, s: t.key.startsWith(q) ? 0 : t.key.includes(' ' + q) ? 1 : 2, n: TEAMS.leagues[t.li].kind === 'international' ? 0 : 1 }))
+    .sort((a, b) => a.s - b.s || a.n - b.n || a.t.name.length - b.t.name.length)
+    .slice(0, 30).map(x => x.t);
+  $('pickHint').textContent = hits.length ? 'Tap a team to add it. Tap it again to remove it.' : 'No team found. Check the spelling, or choose a league below the search box.';
+  renderTeamGrid(hits);
 }
 function toggleFav(t) {
   const i = favs.findIndex(f => String(f.id) === String(t.id));
-  if (i >= 0) favs.splice(i, 1); else favs.push({ id: t.id, name: t.name, logo: t.logo, league: t.league });
+  if (i >= 0) favs.splice(i, 1); else favs.push({ id: t.id, name: t.name, logo: t.logo, league: TEAMS.leagues[t.li] ? TEAMS.leagues[t.li].slug : '' });
   store.set('favs', favs);
-  renderMyTeams();
-  const list = $('teamGrid').__list || [];
-  renderTeamGrid(list, !$('leagueSel').value);
+  renderMyTeams(); renderFollowing();
+  renderTeamGrid($('teamGrid').__list || []);
   dirty = true;
 }
+function fillCompSelect() {
+  if (!TEAMS) return;
+  const groups = [['continental', 'Champions League and other club competitions'], ['league', 'Leagues'], ['cup', 'Cups'], ['international', 'National team competitions']];
+  $('compSel').innerHTML = '<option value="">Choose a competition…</option>' + groups.map(([k, label]) =>
+    `<optgroup label="${esc(label)}">${TEAMS.leagues.filter(l => l.kind === k).map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</optgroup>`).join('');
+}
+function fillLeagueSelect() {
+  if (!TEAMS) return;
+  $('leagueSel').innerHTML = '<option value="">Choose a league…</option><option value="nat">National teams (all countries)</option>' +
+    TEAMS.leagues.map((l, i) => l.kind === 'league' ? `<option value="${i}">${esc(l.name)}</option>` : '').join('');
+}
 let dirty = false;
-function openDrawer() {
-  renderMyTeams();
+async function openDrawer() {
   $('optDays').value = String(opts.days); $('optClock').value = opts.clock; $('optNight').checked = !!opts.night;
+  renderMyTeams();
   $('drawer').hidden = false;
+  const ok = await loadTeams();
+  if (ok) { fillLeagueSelect(); fillCompSelect(); }
+  else $('pickHint').textContent = 'Could not load the team list. Check the internet connection and try again.';
+  const s = $('search'); if (ok && !favs.length) s.focus();
 }
 function closeDrawer() {
   $('drawer').hidden = true;
-  if (dirty) { dirty = false; events = buildEvents(); refresh(); }
+  $('search').value = ''; $('teamGrid').innerHTML = ''; $('pickHint').textContent = ''; $('leagueSel').value = '';
+  if (dirty) { dirty = false; events = buildEvents(); render(); refresh(); }
   else render();
 }
 
 /* ---------- wire up ---------- */
-$('leagueSel').innerHTML = '<option value="">Choose a league…</option>' + PICK_LEAGUES.map(l => `<option value="${esc(l[0])}">${esc(l[1])}</option>`).join('');
 $('leagueSel').addEventListener('change', browseLeague);
-$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 350); });
+$('compSel').addEventListener('change', e => {
+  const l = TEAMS && TEAMS.leagues.find(x => x.id === e.target.value);
+  e.target.value = '';
+  if (!l || comps.some(c => String(c.id) === l.id)) return;
+  comps.push({ id: l.id, name: l.name }); store.set('comps', comps);
+  renderMyTeams(); renderFollowing(); dirty = true;
+});
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 150); });
+let searchTimer = null;
 $('teamGrid').addEventListener('click', e => {
   const b = e.target.closest('.tbtn'); if (!b) return;
   const t = ($('teamGrid').__list || [])[Number(b.dataset.i)]; if (t) toggleFav(t);
@@ -357,8 +396,13 @@ $('teamGrid').addEventListener('click', e => {
 $('myTeams').addEventListener('click', e => {
   const b = e.target.closest('[data-rm]'); if (!b) return;
   favs = favs.filter(f => String(f.id) !== b.dataset.rm); store.set('favs', favs);
-  renderMyTeams(); dirty = true;
-  if ($('teamGrid').__list) renderTeamGrid($('teamGrid').__list, !$('leagueSel').value);
+  renderMyTeams(); renderFollowing(); dirty = true;
+  if ($('teamGrid').__list) renderTeamGrid($('teamGrid').__list);
+});
+$('myComps').addEventListener('click', e => {
+  const b = e.target.closest('[data-rmc]'); if (!b) return;
+  comps = comps.filter(c => String(c.id) !== b.dataset.rmc); store.set('comps', comps);
+  renderMyTeams(); renderFollowing(); dirty = true;
 });
 $('optDays').addEventListener('change', e => { opts.days = Number(e.target.value); store.set('opts', opts); dirty = true; });
 $('optClock').addEventListener('change', e => { opts.clock = e.target.value; store.set('opts', opts); tickClock(); });
@@ -384,6 +428,7 @@ setInterval(() => { shift = (shift + 1) % 4; $('app').style.transform = `transla
 // re-render once a minute so "Today/Tomorrow" and finished matches roll over
 setInterval(() => { if ($('drawer').hidden) render(); }, 60000);
 refresh();
+loadTeams();   // keep the team list ready (also saved for offline use)
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

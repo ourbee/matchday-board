@@ -42,11 +42,11 @@
       <button id="awakeBtn" class="pill" type="button" aria-live="polite">
         <span class="dot"></span><span id="awakeTxt">Screen: starting…</span>
       </button>
-      <button id="refreshBtn" class="icon-btn" type="button" aria-label="Refresh now">
-        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <button id="refreshBtn" class="btn-sec" type="button" aria-label="Refresh now">
+        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Refresh</span>
       </button>
-      <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings and teams">
-        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <button id="settingsBtn" class="btn-main" type="button">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><span id="settingsTxt">Add teams</span>
       </button>
     </div>
   </header>
@@ -55,6 +55,7 @@
     <!-- Widget: football. More widgets (calendar etc.) can be added as sibling <section class="widget"> blocks. -->
     <section class="widget widget-football" id="w-football">
       <div id="hero" class="hero"></div>
+      <div id="following" class="following"></div>
       <div class="list-head">
         <h2>Coming up</h2>
         <span id="status" class="status"></span>
@@ -75,22 +76,30 @@
       <h2 id="drawerTitle">My teams</h2>
       <button id="closeDrawer" class="text-btn" type="button">Done</button>
     </div>
+    <p class="intro">The board shows the matches of the teams that you follow. It also shows their Champions League, cup and national matches. You do not need to add those.</p>
 
+    <h3>Teams I follow</h3>
     <div id="myTeams" class="my-teams"></div>
 
-    <h3>Add teams</h3>
-    <div class="finder">
-      <label class="field">
-        <span>Search by name</span>
-        <input id="search" type="search" placeholder="e.g. Mohun Bagan, Arsenal, Argentina" autocomplete="off">
-      </label>
-      <label class="field">
-        <span>Or browse a league</span>
-        <select id="leagueSel"></select>
-      </label>
-    </div>
+    <h3>Add a team</h3>
+    <label class="field">
+      <span>Type the name of a club or a country</span>
+      <input id="search" type="search" placeholder="For example: Arsenal, Manchester City, Brazil" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </label>
+    <label class="field browse">
+      <span>Or choose a league</span>
+      <select id="leagueSel"></select>
+    </label>
     <div id="pickHint" class="hint"></div>
     <div id="teamGrid" class="team-grid"></div>
+
+    <h3>Competitions I follow</h3>
+    <p class="fine2">A competition shows ALL of its matches, not only the matches of your teams. Example: choose "UEFA Champions League" to see every Champions League match.</p>
+    <div id="myComps" class="my-teams"></div>
+    <label class="field browse">
+      <span>Add a competition</span>
+      <select id="compSel"></select>
+    </label>
 
     <h3>Display</h3>
     <div class="opts">
@@ -102,7 +111,7 @@
       </label>
       <label class="opt check"><input id="optNight" type="checkbox"><span>Dim the screen between 11 pm and 7 am</span></label>
     </div>
-    <p class="fine">Match data: ESPN's public scores feed. Times are shown in this iPad's time zone.</p>
+    <p class="fine">Match data: ESPN's public scores feed. All times are Kolkata time.</p>
   </div>
 </div>
 
