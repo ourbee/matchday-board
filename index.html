@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Matchday Board</title>
+<meta name="theme-color" content="#0a1f16">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Matchday">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Start screen: one tap is needed so iPadOS allows keep-awake -->
+<div id="splash" class="splash">
+  <div class="splash-inner">
+    <svg class="splash-ball" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width="3"/>
+      <circle cx="50" cy="50" r="5" fill="currentColor"/>
+      <line x1="4" y1="50" x2="96" y2="50" stroke="currentColor" stroke-width="3"/>
+    </svg>
+    <h1>Matchday Board</h1>
+    <p>Tap anywhere to start. The screen will stay on while this is open.</p>
+  </div>
+</div>
+
+<div id="app" class="app">
+  <header class="top">
+    <div class="clock">
+      <div id="time" class="time">--:--</div>
+      <div id="date" class="date"></div>
+    </div>
+    <div class="top-right">
+      <button id="awakeBtn" class="pill" type="button" aria-live="polite">
+        <span class="dot"></span><span id="awakeTxt">Screen: starting…</span>
+      </button>
+      <button id="refreshBtn" class="icon-btn" type="button" aria-label="Refresh now">
+        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings and teams">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="widgets" class="widgets">
+    <!-- Widget: football. More widgets (calendar etc.) can be added as sibling <section class="widget"> blocks. -->
+    <section class="widget widget-football" id="w-football">
+      <div id="hero" class="hero"></div>
+      <div class="list-head">
+        <h2>Coming up</h2>
+        <span id="status" class="status"></span>
+      </div>
+      <div id="fixtures" class="fixtures"></div>
+      <details id="resultsBox" class="results">
+        <summary>Recent results</summary>
+        <div id="results"></div>
+      </details>
+    </section>
+  </main>
+</div>
+
+<!-- Settings drawer -->
+<div id="drawer" class="drawer" hidden>
+  <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <h2 id="drawerTitle">My teams</h2>
+      <button id="closeDrawer" class="text-btn" type="button">Done</button>
+    </div>
+
+    <div id="myTeams" class="my-teams"></div>
+
+    <h3>Add teams</h3>
+    <div class="finder">
+      <label class="field">
+        <span>Search by name</span>
+        <input id="search" type="search" placeholder="e.g. Mohun Bagan, Arsenal, Argentina" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>Or browse a league</span>
+        <select id="leagueSel"></select>
+      </label>
+    </div>
+    <div id="pickHint" class="hint"></div>
+    <div id="teamGrid" class="team-grid"></div>
+
+    <h3>Display</h3>
+    <div class="opts">
+      <label class="opt"><span>Show matches for the next</span>
+        <select id="optDays"><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
+      </label>
+      <label class="opt"><span>Clock</span>
+        <select id="optClock"><option value="24">24-hour</option><option value="12">12-hour</option></select>
+      </label>
+      <label class="opt check"><input id="optNight" type="checkbox"><span>Dim the screen between 11 pm and 7 am</span></label>
+    </div>
+    <p class="fine">Match data: ESPN's public scores feed. Times are shown in this iPad's time zone.</p>
+  </div>
+</div>
+
+<div id="dim" class="dim" aria-hidden="true"></div>
+<video id="keepVideo" src="keepawake.mp4" muted playsinline loop preload="auto" aria-hidden="true"></video>
+
+<script src="app.js"></script>
+</body>
+</html>
