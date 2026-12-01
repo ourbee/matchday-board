@@ -68,14 +68,14 @@ async function reload() {
   state = 'loading'; renderLeaves();
   try {
     const j = await call({ action: 'read' });
-    data = { data: j.data, calendar: j.calendar, at: Date.now() }; set('data', data); state = 'ok'; errMsg = '';
+    data = { data: j.data, calendar: j.calendar, timetable: j.timetable, holidays: j.holidays, at: Date.now() }; set('data', data); state = 'ok'; errMsg = '';
   } catch (e) {
     state = 'err';
     badKey = String(e.message) === 'bad key';
     errMsg = 'No connection to the Google Sheet. The board shows the last saved data.';
   }
   if (state === 'ok') badKey = false;
-  renderLeaves();
+  renderLeaves(); renderClasses();
 }
 
 /* ---------- 3. Leaves panel: EL, CL, comp offs. Half days allowed. ---------- */
@@ -167,7 +167,44 @@ document.addEventListener('input', e => {
   form = { date: $('lvDate').value, type: $('lvType').value, days: $('lvDays').value, notes: $('lvNotes').value };
 });
 
-renderLeaves();
+/* ---------- 4. My classes: tomorrow, this week, next week. Holidays hide the classes. ---------- */
+const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+let clView = get('clView') || 'tomorrow';
+const addDays = (ymd, n) => { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dow = ymd => new Date(ymd + 'T12:00:00Z').getUTCDay();
+function slotTime(label) {   // "1:30–2:15" -> "13:30"
+  const m = /(\d{1,2}):(\d{2})/.exec(label || ''); if (!m) return label || '';
+  let h = Number(m[1]); if (h < 8) h += 12;
+  return String(h).padStart(2, '0') + ':' + m[2];
+}
+function dayBlock(ymd, title) {
+  const tt = data && data.timetable, hol = (data && Array.isArray(data.holidays) ? data.holidays : []).filter(h => h.date === ymd);
+  const list = (tt && tt.days && tt.days[DAYS[dow(ymd)]]) || [];
+  const head = `<div class="cl-day"><b>${esc(title)}</b> <span>${nice(ymd)}</span></div>`;
+  if (hol.length) return head + `<p class="cl-hol">Holiday: ${esc(hol.map(h => h.title).join(', '))}</p>`;
+  if (!list.length) return head + '<p class="lv-note">No classes.</p>';
+  return head + list.map(c => `<div class="cl-row"><b>${esc(slotTime(c.label))}</b><span class="cl-cls">${esc(c.cls)}</span><span class="cl-room">${c.room ? 'Room ' + esc(c.room) : ''}</span></div>`).join('');
+}
+function renderClasses() {
+  const box = $('clBox'); if (!box) return;
+  if (!key() || badKey) { box.innerHTML = '<p class="lv-note">Type the secret key in the Leaves panel first.</p>'; return; }
+  const tt = data && data.timetable;
+  if (!tt) { box.innerHTML = `<p class="lv-note">${state === 'loading' ? 'Loading…' : 'No timetable yet. Install the new Apps Script (release 7), then tap Refresh.'}</p>`; return; }
+  if (tt.error) { box.innerHTML = `<p class="lv-err">Could not read the timetable sheet.</p><p class="lv-note">${esc(tt.error)}</p>`; return; }
+  const today = todayStr();
+  let body = '';
+  if (clView === 'tomorrow') body = dayBlock(addDays(today, 1), 'Tomorrow');
+  else {
+    const thisMon = dow(today) === 0 ? addDays(today, 1) : addDays(today, 1 - dow(today));   // on Sunday, "this week" is the coming week
+    const mon = clView === 'next' ? addDays(thisMon, 7) : thisMon;
+    body = [0, 1, 2, 3, 4, 5].map(i => { const d = addDays(mon, i); return d < today && clView === 'week' ? '' : dayBlock(d, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i]); }).join('');
+  }
+  box.innerHTML = `<div class="seg cl-seg">${[['tomorrow', 'Tomorrow'], ['week', 'This week'], ['next', 'Next week']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+    ${body}<p class="lv-note">From the tab “${esc(tt.tab)}”.${data.holidays && data.holidays.length === 0 ? ' No holiday calendar yet.' : ''}</p>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clView = b.dataset.clv; set('clView', clView); renderClasses(); } });
+
+renderLeaves(); renderClasses();
 reload();
 setInterval(() => { if (!document.hidden && state !== 'saving' && !document.activeElement.closest('#lvForm')) reload(); }, 10 * 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data && Date.now() - data.at > 10 * 60000) reload(); });

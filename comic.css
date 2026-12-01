@@ -114,3 +114,28 @@ body.drag-on .widget{transition:transform .12s}
 .fold>summary::before{content:"▸";margin-right:8px}
 .fold[open]>summary::before{content:"▾"}
 .fold>summary::-webkit-details-marker{display:none}
+
+/* release 7: football is half width; the big next-match card is hidden (the next match is the first row) */
+.widget-football{grid-column:auto}
+.widget-football .hero.quiet{display:none}
+.widget-football .row .t{font-size:22px}
+.widget-football .row{grid-template-columns:4.2em minmax(0,1fr)}
+.widget-football .teams{font-size:16px}
+.fold>summary::before{content:none}
+.fold .f-less{display:none}
+.fold[open] .f-less{display:inline}
+.fold[open] .f-more{display:none}
+.fold .f-more::after{content:" ▾"}
+.fold .f-less::after{content:" ▴"}
+
+/* my classes */
+.cl-seg{margin-bottom:8px}
+.cl-seg button{min-height:44px;padding:0 12px;font-size:15px}
+.cl-day{font:22px var(--cap-font);margin:10px 0 4px;border-bottom:3px solid var(--outline)}
+.cl-day span{font-size:16px;color:var(--mute)}
+.cl-row{display:grid;grid-template-columns:4em minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:5px 0;border-bottom:2px dotted var(--rowline)}
+.cl-row b{font:800 20px var(--num-font)}
+.cl-cls{font-weight:700;font-size:18px}
+.cl-room{font:16px var(--cap-font);border:2px solid var(--outline);padding:0 6px;background:var(--c-pink);color:#141414}
+.cl-hol{font-weight:700;background:var(--c-sun);color:#141414;border:3px solid var(--outline);padding:6px 10px}
+.widget-weather{max-height:640px}

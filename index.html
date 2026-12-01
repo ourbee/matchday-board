@@ -83,10 +83,9 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
 
       <div id="tab-matches">
         <div id="hero" class="hero"></div>
-        <div class="list-head"><h2>Coming up</h2></div>
         <div id="fixtures" class="fixtures"></div>
         <details id="fbMore" class="fold">
-          <summary>More: other matches, results, my teams and options</summary>
+          <summary><span class="f-more">More</span><span class="f-less">Less</span></summary>
           <div id="following" class="following"></div>
           <div id="remLine" class="following" hidden></div>
           <div id="scopeBox" class="scope" hidden>
@@ -124,6 +123,12 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
         <p class="fine">Weather data: Open-Meteo. Times for each place are the local time of that place.</p>
       </div>
     </section>
+    <!-- Widget: my classes (timetable sheet, leftmost tab) -->
+    <section class="widget widget-classes" id="w-classes" data-panel="classes">
+      <div class="cap" style="--c:var(--c-pink)"><span class="grip" aria-hidden="true">⠿</span>My classes</div>
+      <div id="clBox"></div>
+    </section>
+
     <!-- Widget: leaves (data from the Google Sheet) -->
     <section class="widget widget-leaves" id="w-leaves" data-panel="leaves">
       <div class="cap" style="--c:var(--c-sun)"><span class="grip" aria-hidden="true">⠿</span>Leaves</div>

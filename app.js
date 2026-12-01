@@ -329,7 +329,7 @@ function scoped(list) {
   return list.filter(e => bothMine(e, ids));
 }
 function renderHero() {
-  $('hero').dataset.id = '';
+  $('hero').dataset.id = ''; $('hero').classList.remove('quiet');
   const now = Date.now(), ids = favIds(), evs = scoped(events);
   if (!favs.length && !comps.length) {
     $('hero').innerHTML = `<div class="empty"><h3>Welcome to Matchday Board</h3><p>Choose the football teams that you follow. It takes 3 steps:</p>
@@ -351,6 +351,7 @@ function renderHero() {
     ? `<div class="score">${esc(next.home.score || 0)}–${esc(next.away.score || 0)}</div><div class="clockmin">${esc(next.detail || next.clock)}</div>`
     : `<div class="kick">${esc(fmtTime(d))}</div><div class="kday">${esc(dayLabel(d))}</div><div class="count" id="countdown" data-t="${d.getTime()}">${esc(countdown(d - now))}</div>`;
   $('hero').dataset.id = String(next.id);
+  $('hero').classList.add('quiet');
   $('hero').innerHTML = `
     <div class="hero-label">${next.state === 'in' ? '<span class="live-tag">LIVE</span>' : '<span>Next match</span>'}<span class="comp">${esc(next.comp)}</span></div>
     <div class="match">${side(next.home)}<div class="mid">${mid}</div>${side(next.away)}</div>
@@ -395,10 +396,8 @@ function render(errMsg) {
   const past = scoped(events.filter(e => e.state === 'post')).reverse();
   const none = opts.scope === 'both' ? 'No match between two of your teams in this window.' : 'Nothing scheduled yet in this window.';
   // first part: the matches of the next 3 days (at least 3 matches); the hero match is not repeated. The rest goes in the fold.
-  const heroId = $('hero').dataset.id;
-  const list = upcoming.filter(e => String(e.id) !== heroId);
-  const cut = now + 3 * DAY_MS;
-  let n = list.filter(e => new Date(e.date) < cut).length; if (n < 3) n = Math.min(3, list.length);
+  // release 7: the next 3 matches only (the next match is a normal row); the rest goes in the fold
+  const list = upcoming, n = Math.min(3, list.length);
   $('fixtures').innerHTML = !has ? '' : list.length ? renderRows(list.slice(0, n), false) : `<p class="none">${none}</p>`;
   $('fixturesMore').innerHTML = list.length > n ? '<div class="list-head"><h2>Later</h2></div>' + renderRows(list.slice(n), false) : '';
   $('results').innerHTML = past.length ? renderRows(past, true) : `<p class="none">No results in the last ${RESULTS_DAYS} days.</p>`;
