@@ -58,6 +58,11 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
     </div>
   </header>
 
+  <nav id="panelNav" class="tabs panelnav" aria-label="Panels">
+    <button type="button" data-panel="football" class="on">Football</button>
+    <button type="button" data-panel="weather">Weather</button>
+  </nav>
+
   <main id="widgets" class="widgets">
     <!-- Widget: football. More widgets (calendar etc.) can be added as sibling <section class="widget"> blocks. -->
     <section class="widget widget-football" id="w-football">
@@ -91,6 +96,22 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
 
       <div id="tab-tables" hidden><div id="tablesBox" class="cards"></div></div>
       <div id="tab-form" hidden><div id="formBox" class="cards"></div></div>
+    </section>
+
+    <!-- Widget: weather -->
+    <section class="widget widget-weather" id="w-weather" hidden>
+      <div class="tabrow"><h2 class="ptitle">Weather</h2><span id="wxStatus" class="status"></span></div>
+      <div id="wxBox" class="wxcards"></div>
+      <div class="wxadd">
+        <h3>Add a place</h3>
+        <label class="field"><span>Type the name of a city or town</span>
+          <input id="wxSearch" type="search" placeholder="For example: Mumbai, Santiniketan, London" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <div id="wxHint" class="hint"></div>
+        <div id="wxResults" class="team-grid"></div>
+        <label class="opt"><span>Update the weather</span>
+          <select id="wxAuto"><option value="hourly">Every hour (only while this panel is open)</option><option value="manual">Only when I tap Refresh</option></select></label>
+        <p class="fine">Weather data: Open-Meteo. Times for each place are the local time of that place.</p>
+      </div>
     </section>
   </main>
 </div>

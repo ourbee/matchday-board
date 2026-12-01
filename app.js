@@ -22,7 +22,7 @@ const store = {
 let favs = store.get('favs', []);           // teams I follow: [{id,name,logo,league}]
 let comps = store.get('comps', []);         // whole competitions I follow: [{id,name}]
 // auto: manual = only when I tap Refresh or change teams | open = also when the app opens | live = also every minute during a match | 3h = every 3 hours
-let opts = Object.assign({ days: 14, clock: '24', night: true, theme: 'light', scope: 'all', auto: 'manual', rem: [], tab: 'matches' }, store.get('opts', {}));
+let opts = Object.assign({ days: 14, clock: '24', night: true, theme: 'light', scope: 'all', auto: 'manual', rem: [], tab: 'matches', panel: 'football', wxAuto: 'hourly' }, store.get('opts', {}));
 let formCache = store.get('form', {});      // { teamId: { t, last: [last finished matches], cs: { slug: latest stage in that competition } } }
 let tableCache = store.get('tables', {});   // { slug: { t, none, name, season, groups: [{name, rows}] } }
 let fired = store.get('fired', {});         // reminders that already rang: { 'eventId@minutes': time }
@@ -346,12 +346,11 @@ function renderHero() {
   }
   const d = new Date(next.date);
   const side = t => `<div class="side${ids.has(t.id) ? ' fav' : ''}">${crest(t, 'crest')}<div class="nm">${esc(t.name)}</div></div>`;
-  const bm = bothMine(next, ids) && favs.length > 1;
   const mid = next.state === 'in'
     ? `<div class="score">${esc(next.home.score || 0)}–${esc(next.away.score || 0)}</div><div class="clockmin">${esc(next.detail || next.clock)}</div>`
     : `<div class="kick">${esc(fmtTime(d))}</div><div class="kday">${esc(dayLabel(d))}</div><div class="count" id="countdown" data-t="${d.getTime()}">${esc(countdown(d - now))}</div>`;
   $('hero').innerHTML = `
-    <div class="hero-label">${next.state === 'in' ? '<span class="live-tag">LIVE</span>' : '<span>Next match</span>'}<span class="comp">${esc(next.comp)}</span>${bm ? '<span class="both-tag">★ Both my teams</span>' : ''}</div>
+    <div class="hero-label">${next.state === 'in' ? '<span class="live-tag">LIVE</span>' : '<span>Next match</span>'}<span class="comp">${esc(next.comp)}</span></div>
     <div class="match">${side(next.home)}<div class="mid">${mid}</div>${side(next.away)}</div>
     ${next.venue ? `<div class="venue">${esc(next.venue)}</div>` : ''}`;
 }
@@ -373,8 +372,7 @@ function renderRows(list, isResult) {
     const showScore = e.state !== 'pre';
     const t = e.state === 'in' ? `<div class="t live">LIVE ${esc(e.clock || '')}</div>`
       : isResult ? `<div class="t">${esc(e.detail || 'FT')}</div>` : `<div class="t">${esc(fmtTime(d))}</div>`;
-    const bm = bothMine(e, ids);
-    return `<div class="row${isResult ? ' res' : ''}${bm ? ' both' : ''}">${t}<div class="teams">${teamSpan(e.home, ids, showScore)}<span class="vs">${showScore ? '' : 'v'}</span>${teamSpan(e.away, ids, showScore)}</div><div class="meta">${bm ? '<span class="both-tag">★ Both my teams</span> ' : ''}${esc(e.comp)}</div></div>`;
+    return `<div class="row${isResult ? ' res' : ''}">${t}<div class="teams">${teamSpan(e.home, ids, showScore)}<span class="vs">${showScore ? '' : 'v'}</span>${teamSpan(e.away, ids, showScore)}</div><div class="meta">${esc(e.comp)}</div></div>`;
   }).join('')}</div>`).join('');
 }
 function renderFollowing() {
@@ -408,7 +406,7 @@ function renderScope() {
   $('scopeBoth').classList.toggle('on', opts.scope === 'both');
   $('scopeNote').textContent = opts.scope === 'both'
     ? (favs.length < 2 ? 'You follow fewer than 2 teams. Add more teams to see matches between them.' : 'Only matches where you follow both teams.')
-    : (favs.length > 1 && events.some(e => bothMine(e, favIds())) ? '★ marks a match between two of your teams.' : '');
+    : '';
 }
 function tickCountdown() {
   const c = document.getElementById('countdown');
@@ -535,6 +533,127 @@ function checkReminders() {
   for (const k of Object.keys(fired)) if (now - fired[k] > 3 * DAY_MS) delete fired[k];
   store.set('fired', fired);
   chime(); showAlert(lines);
+}
+
+/* ---------- weather (Open-Meteo: free, no key) ---------- */
+const WX_URL = 'https://api.open-meteo.com/v1/forecast';
+const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const WX_STALE = 55 * 60000;
+let places = store.get('places', [{ name: 'Kolkata', admin: 'West Bengal', country: 'India', lat: 22.5626, lon: 88.363 }]);
+let wxCache = store.get('wx', {});          // { 'lat,lon': { t, cur, h, d } }
+const pKey = p => Number(p.lat).toFixed(2) + ',' + Number(p.lon).toFixed(2);
+function wxInfo(c, night) {
+  if (c === 0) return ['Clear', night ? '🌙' : '☀️'];
+  if (c === 1) return ['Mostly clear', night ? '🌙' : '🌤️'];
+  if (c === 2) return ['Partly cloudy', night ? '☁️' : '⛅'];
+  if (c === 3) return ['Cloudy', '☁️'];
+  if (c === 45 || c === 48) return ['Fog', '🌫️'];
+  if (c >= 51 && c <= 57) return ['Drizzle', '🌦️'];
+  if (c === 61) return ['Light rain', '🌧️'];
+  if (c === 63) return ['Rain', '🌧️'];
+  if (c === 65) return ['Heavy rain', '🌧️'];
+  if (c === 66 || c === 67) return ['Freezing rain', '🌧️'];
+  if (c >= 71 && c <= 77) return ['Snow', '❄️'];
+  if (c === 80) return ['Light showers', '🌦️'];
+  if (c === 81) return ['Showers', '🌧️'];
+  if (c === 82) return ['Heavy showers', '⛈️'];
+  if (c === 85 || c === 86) return ['Snow showers', '❄️'];
+  if (c === 95) return ['Thunderstorm', '⛈️'];
+  if (c === 96 || c === 99) return ['Thunderstorm and hail', '⛈️'];
+  return ['No data', '🌡️'];
+}
+// Open-Meteo times look like "2026-12-01T14:00" and are in the time of the PLACE.
+function hm(str) {
+  const h = Number(str.slice(11, 13)), m = str.slice(14, 16);
+  if (opts.clock === '12') return `${h % 12 || 12}${m === '00' ? '' : ':' + m} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${String(h).padStart(2, '0')}:${m}`;
+}
+async function fetchWeather(p) {
+  const d = await getJSON(`${WX_URL}?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&forecast_days=4`);
+  if (!d || !d.current || !d.hourly || !d.daily) return null;
+  return { t: Date.now(), cur: d.current, h: { time: d.hourly.time, temp: d.hourly.temperature_2m, rain: d.hourly.precipitation_probability, code: d.hourly.weather_code }, d: d.daily };
+}
+let wxBusy = false;
+async function refreshWeather(force) {
+  if (wxBusy || !places.length) { renderWeather(); return; }
+  wxBusy = true;
+  if (opts.panel === 'weather') $('refreshBtn').classList.add('spin');
+  const now = Date.now();
+  const need = places.filter(p => { const c = wxCache[pKey(p)]; return force || !c || now - c.t >= WX_STALE; });
+  const res = await pool(need, 3, fetchWeather);
+  res.forEach((v, i) => { if (v) wxCache[pKey(need[i])] = v; });
+  for (const k of Object.keys(wxCache)) if (!places.some(p => pKey(p) === k)) delete wxCache[k];
+  store.set('wx', wxCache);
+  wxBusy = false;
+  $('refreshBtn').classList.remove('spin');
+  wxFailed = need.length > 0 && !res.some(Boolean);
+  renderWeather();
+}
+let wxFailed = false;
+function renderWeather() {
+  const box = $('wxBox');
+  const ts = places.map(p => (wxCache[pKey(p)] || {}).t).filter(Boolean);
+  const st = $('wxStatus');
+  st.classList.toggle('err', wxFailed);
+  st.textContent = wxFailed ? 'Could not reach the weather service — showing saved data.' : ts.length ? `Updated ${dayLabel(new Date(Math.min(...ts)))} ${fmtTime(new Date(Math.min(...ts)))}` : '';
+  if (!places.length) { box.innerHTML = '<p class="none">No places yet. Type a place name below and tap it.</p>'; return; }
+  box.innerHTML = places.map((p, i) => {
+    const c = wxCache[pKey(p)];
+    const where = [p.admin, p.country].filter(Boolean).join(', ');
+    const btns = `<span class="wbtns">${i > 0 ? `<button type="button" class="link-btn" data-mainp="${i}">Make main</button>` : ''}<button type="button" class="link-btn" data-rmp="${i}">Remove</button></span>`;
+    const head = `<div class="whead"><h3>${esc(p.name)}</h3><small>${esc(where)}</small>${btns}</div>`;
+    if (!c) return `<article class="wcard">${head}<p class="none">${wxBusy ? 'Loading…' : 'No data yet. Tap Refresh.'}</p></article>`;
+    const cur = c.cur, dly = c.d;
+    const night = !cur.is_day, [lab, ico] = wxInfo(cur.weather_code, night);
+    // hourly: from the current hour, 24 hours
+    const nowHour = cur.time.slice(0, 13) + ':00';
+    let i0 = c.h.time.findIndex(t => t >= nowHour); if (i0 < 0) i0 = 0;
+    const idx = Array.from({ length: 24 }, (_, k) => i0 + k).filter(k => k < c.h.time.length);
+    const temps = idx.map(k => c.h.temp[k]), rains = idx.map(k => c.h.rain[k] ?? 0);
+    const rmax = Math.max(...rains), rAt = idx[rains.indexOf(rmax)];
+    const isNight = t => { const di = dly.time.indexOf(t.slice(0, 10)); return di < 0 ? false : (t < dly.sunrise[di] || t > dly.sunset[di]); };
+    const cells = idx.map((k, n) => {
+      const t = c.h.time[k], [hl, hi] = wxInfo(c.h.code[k], isNight(t)), r = c.h.rain[k] ?? 0;
+      return `<div class="hcell${r >= 50 ? ' wet' : ''}" title="${esc(hl)}"><div class="ht">${n === 0 ? 'Now' : esc(hm(t))}</div><div class="hi">${hi}</div><div class="tp">${Math.round(c.h.temp[k])}°</div><div class="rp">💧${r}%</div></div>`;
+    }).join('');
+    const days = [1, 2, 3].filter(n => n < dly.time.length).map(n => {
+      const [y, m, d] = dly.time[n].split('-').map(Number), dt = new Date(y, m - 1, d);
+      const name = n === 1 ? 'Tomorrow' : dt.toLocaleDateString('en-IN', { weekday: 'long' });
+      const [dl, di] = wxInfo(dly.weather_code[n], false);
+      return `<div class="dcell"><div class="dn">${esc(name)} <small>${esc(dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</small></div><div class="dline"><span class="hi">${di}</span><span class="tp">${Math.round(dly.temperature_2m_max[n])}° <small>/ ${Math.round(dly.temperature_2m_min[n])}°</small></span></div><div class="rp">${esc(dl)} · 💧${dly.precipitation_probability_max[n] ?? 0}%</div></div>`;
+    }).join('');
+    return `<article class="wcard">${head}
+      <div class="wnow"><span class="wico">${ico}</span><span class="wbig">${Math.round(cur.temperature_2m)}°</span>
+        <div class="wdesc"><b>${esc(lab)}</b><br>Feels like ${Math.round(cur.apparent_temperature)}° · Humidity ${Math.round(cur.relative_humidity_2m)}% · Wind ${Math.round(cur.wind_speed_10m)} km/h<br>
+        Today ${Math.round(dly.temperature_2m_min[0])}° to ${Math.round(dly.temperature_2m_max[0])}° · Sunrise ${esc(hm(dly.sunrise[0]))} · Sunset ${esc(hm(dly.sunset[0]))}<br>
+        <span class="mute">Local time there: ${esc(hm(cur.time))}</span></div></div>
+      <h4>Next 24 hours <small>${Math.round(Math.min(...temps))}° to ${Math.round(Math.max(...temps))}° · ${rmax >= 20 ? `highest rain chance ${rmax}% at ${esc(hm(c.h.time[rAt]))}` : 'little chance of rain'}</small></h4>
+      <div class="whours">${cells}</div>
+      <h4>Next 3 days</h4><div class="wdays">${days}</div>
+    </article>`;
+  }).join('');
+}
+function setPanel(name) {
+  opts.panel = name === 'weather' ? 'weather' : 'football'; store.set('opts', opts);
+  $('w-football').hidden = opts.panel !== 'football'; $('w-weather').hidden = opts.panel !== 'weather';
+  $('settingsBtn').hidden = opts.panel !== 'football';
+  document.querySelectorAll('#panelNav [data-panel]').forEach(b => { const on = b.dataset.panel === opts.panel; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  if (opts.panel === 'weather') { renderWeather(); $('wxAuto').value = opts.wxAuto; refreshWeather(false); }
+  updateJump();
+}
+let wxTimer = null;
+async function searchPlaces() {
+  const q = $('wxSearch').value.trim();
+  if (q.length < 2) { $('wxResults').innerHTML = ''; $('wxHint').textContent = q ? 'Type at least 2 letters.' : ''; return; }
+  const d = await getJSON(`${GEO_URL}?name=${encodeURIComponent(q)}&count=8&language=en&format=json`);
+  if ($('wxSearch').value.trim() !== q) return;     // the text changed while we waited
+  const list = (d && d.results) || [];
+  $('wxHint').textContent = !d ? 'Could not search. Check the internet connection.' : list.length ? 'Tap a place to add it.' : 'No place found. Check the spelling.';
+  $('wxResults').innerHTML = list.map((r, i) => {
+    const on = places.some(p => pKey(p) === pKey({ lat: r.latitude, lon: r.longitude }));
+    return `<button type="button" class="tbtn${on ? ' on' : ''}" data-gi="${i}"><span>${esc(r.name)}<small>${esc([r.admin1, r.country].filter(Boolean).join(', '))}</small></span><b class="add">${on ? '✓ Added' : '+ Add'}</b></button>`;
+  }).join('');
+  $('wxResults').__list = list;
 }
 
 /* ---------- jump buttons ---------- */
@@ -695,7 +814,27 @@ document.addEventListener('pointerdown', () => { if (!ac || ac.state !== 'runnin
 $('settingsBtn').addEventListener('click', openDrawer);
 $('closeDrawer').addEventListener('click', closeDrawer);
 $('drawer').addEventListener('click', e => { if (e.target === $('drawer')) closeDrawer(); });
-$('refreshBtn').addEventListener('click', () => { keepAwake(); refresh(false, true); });
+$('refreshBtn').addEventListener('click', () => { keepAwake(); if (opts.panel === 'weather') refreshWeather(true); else refresh(false, true); });
+document.querySelectorAll('#panelNav [data-panel]').forEach(b => b.addEventListener('click', () => setPanel(b.dataset.panel)));
+let wxSearchTimer = null;
+$('wxSearch').addEventListener('input', () => { clearTimeout(wxSearchTimer); wxSearchTimer = setTimeout(searchPlaces, 300); });
+$('wxResults').addEventListener('click', e => {
+  const b = e.target.closest('[data-gi]'); if (!b) return;
+  const r = ($('wxResults').__list || [])[Number(b.dataset.gi)]; if (!r) return;
+  const p = { name: r.name, admin: r.admin1 || '', country: r.country || '', lat: Number(r.latitude), lon: Number(r.longitude) };
+  const i = places.findIndex(x => pKey(x) === pKey(p));
+  if (i >= 0) places.splice(i, 1);
+  else { if (places.length >= 8) { $('wxHint').textContent = 'You can keep up to 8 places. Remove one first.'; return; } places.push(p); }
+  store.set('places', places); searchPlaces(); renderWeather(); refreshWeather(false);
+});
+$('wxBox').addEventListener('click', e => {
+  const rm = e.target.closest('[data-rmp]'), mk = e.target.closest('[data-mainp]');
+  if (rm) places.splice(Number(rm.dataset.rmp), 1);
+  else if (mk) { const [p] = places.splice(Number(mk.dataset.mainp), 1); places.unshift(p); }
+  else return;
+  store.set('places', places); renderWeather();
+});
+$('wxAuto').addEventListener('change', e => { opts.wxAuto = e.target.value; store.set('opts', opts); });
 $('awakeBtn').addEventListener('click', keepAwake);
 $('splash').addEventListener('click', () => { $('splash').hidden = true; keepAwake(); });
 // tapping anywhere re-asserts keep-awake (cheap and harmless)
@@ -718,10 +857,13 @@ setInterval(() => { shift = (shift + 1) % 4; $('app').style.transform = `transla
 // re-render once a minute so "Today/Tomorrow" and finished matches roll over
 setInterval(() => { if ($('drawer').hidden) render(); }, 60000);
 scheduleAuto();
+// weather: every 30 minutes, refresh only if the weather panel is open, the data is old, and you chose hourly updates
+setInterval(() => { if (opts.panel === 'weather' && opts.wxAuto === 'hourly' && !document.hidden) refreshWeather(false); }, 30 * 60000);
 // at start: load data only if there is none yet, or if you chose automatic updates and the data is old
 if ((favs.length || comps.length) && (!lastOk || (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS))) refresh();
 else { scheduleLive(); if (favs.some(f => !formCache[f.id])) refreshExtras(false); }
 setTab(opts.tab);
+setPanel(opts.panel);
 updateJump();
 loadTeams().then(() => renderTabs());   // keep the team list ready (also saved for offline use)
 

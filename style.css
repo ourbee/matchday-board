@@ -9,7 +9,7 @@ LAYOUT: clock strip, hero card, then fixtures grouped by day with large hanging 
   --bg:#0a1f16; --bg2:#0f2b1f; --line:#1f4434; --ink:#f2f5ef; --mute:#9fb6a9;
   --live:#ff4b3e; --chalk:#e9f0e6; --card:#123426; --on-chalk:#0a1f16; --strong:#fff;
   --focus:#8fe3ad; --ok:#5fe08a; --err:#ffb3ac; --faint:rgba(255,255,255,.05); --faint2:rgba(255,255,255,.07); --rowline:rgba(255,255,255,.05); --stripe:rgba(255,255,255,.018);
-  --w:#2f9e61; --d:#6f857a; --l:#e0574b;
+  --w:#2f9e61; --d:#6f857a; --l:#e0574b; --wet:rgba(80,150,255,.22);
   color-scheme:dark;
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px);
@@ -19,7 +19,7 @@ LAYOUT: clock strip, hero card, then fixtures grouped by day with large hanging 
   --bg:#f3f6f1; --bg2:#ffffff; --line:#c9d8cc; --ink:#0f2419; --mute:#4a6355;
   --live:#d62c20; --chalk:#14402c; --card:#e6f0e8; --on-chalk:#ffffff; --strong:#000;
   --focus:#0a7a47; --ok:#157a45; --err:#b3261e; --faint:rgba(0,0,0,.05); --faint2:rgba(0,0,0,.07); --rowline:rgba(0,0,0,.09); --stripe:rgba(0,0,0,.015);
-  --w:#178048; --d:#5b6d63; --l:#c62828;
+  --w:#178048; --d:#5b6d63; --l:#c62828; --wet:#dcebff;
   color-scheme:light;
 }
 *{box-sizing:border-box;min-width:0}
@@ -179,9 +179,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .seg{display:flex;gap:8px;flex-wrap:wrap}
 .seg button{min-height:48px;font-size:16px;padding:0 18px}
 .scope .fine2{margin:0}
-.both-tag{display:inline-block;background:#f2b705;color:#2b2100;font-weight:700;font-size:12px;padding:2px 8px;border-radius:6px;white-space:nowrap}
-.row.both{border-left:5px solid #f2b705;padding-left:10px;background:linear-gradient(90deg,rgba(242,183,5,.14),transparent 55%)}
-.hero-label .both-tag{margin-left:auto}
 #remLine .ok{color:var(--ok);font-weight:600}
 .cards{display:grid;gap:16px;margin-top:20px;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));align-items:start}
 .cards>p{grid-column:1/-1}
@@ -221,3 +218,41 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .jump button[hidden]{display:none}
 .jump svg{width:24px;height:24px}
 @media(max-width:600px){.pills{margin-left:0}}
+
+/* panel switch + weather */
+.panelnav{margin-top:18px}
+.ptitle{font-size:34px}
+.wxcards{display:grid;gap:18px;margin-top:18px}
+.wcard{background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:20px 22px}
+.whead{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap}
+.whead h3{font-size:36px}
+.whead small{color:var(--mute);font-size:15px}
+.wbtns{margin-left:auto;display:flex;gap:8px}
+.wnow{display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap;margin-top:10px}
+.wico{font-size:clamp(56px,8vw,84px);line-height:1}
+.wbig{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:clamp(72px,10vw,112px);line-height:.9}
+.wdesc{font-size:17px;line-height:1.6}
+.wdesc b{font-size:24px}
+.mute{color:var(--mute);font-size:14px}
+.wcard h4{font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:600;margin:20px 0 4px}
+.wcard h4 small{font-family:Inter,sans-serif;font-weight:400;font-size:14px;color:var(--mute);margin-left:8px}
+.whours{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:8px}
+.hcell,.dcell{border:1px solid var(--line);border-radius:14px;background:var(--bg);text-align:center;padding:8px 4px}
+.hcell.wet{background:var(--wet)}
+.ht{font-size:14px;color:var(--mute)}
+.hi{font-size:28px;line-height:1.3}
+.tp{font-family:"Barlow Condensed",sans-serif;font-size:26px;font-weight:600}
+.tp small{font-size:18px;color:var(--mute);font-weight:500}
+.rp{font-size:13px;color:var(--mute)}
+.wdays{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px}
+.dcell{padding:12px;text-align:left}
+.dn{font-weight:600;font-size:17px}
+.dn small{color:var(--mute);font-weight:400;font-size:13px}
+.dline{display:flex;align-items:center;gap:12px}
+.wxadd{margin-top:28px}
+.wxadd h3{font-size:24px;color:var(--mute);margin-bottom:10px}
+.wxadd .opt{margin-top:20px}
+.wxadd input[type=search]{min-height:56px;font-size:19px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);padding:0 12px;width:100%}
+[hidden]{display:none!important}
+.top-right{flex-wrap:wrap}
+.btn-main,.btn-sec,.pill{white-space:nowrap}
