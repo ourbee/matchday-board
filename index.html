@@ -53,6 +53,7 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
       <div id="date" class="date"></div>
     </div>
     <div class="top-right">
+      <div id="hdrWx" class="hdr-wx" aria-live="polite"></div>
       <button id="awakeBtn" class="pill" type="button" aria-live="polite">
         <span class="dot"></span><span id="awakeTxt">Screen: starting…</span>
       </button>
@@ -127,6 +128,12 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
     <section class="widget widget-classes" id="w-classes" data-panel="classes">
       <div class="cap" style="--c:var(--c-pink)"><span class="grip" aria-hidden="true">⠿</span>My classes</div>
       <div id="clBox"></div>
+    </section>
+
+    <!-- Widget: college events (meetings, exam work, other) -->
+    <section class="widget widget-events" id="w-events" data-panel="events">
+      <div class="cap" style="--c:var(--c-orange,#f28c28)"><span class="grip" aria-hidden="true">⠿</span>College events</div>
+      <div id="evBox"></div>
     </section>
 
     <!-- Widget: leaves (data from the Google Sheet) -->

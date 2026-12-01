@@ -139,3 +139,24 @@ body.drag-on .widget{transition:transform .12s}
 .cl-room{font:16px var(--cap-font);border:2px solid var(--outline);padding:0 6px;background:var(--c-pink);color:#141414}
 .cl-hol{font-weight:700;background:var(--c-sun);color:#141414;border:3px solid var(--outline);padding:6px 10px}
 .widget-weather{max-height:640px}
+
+/* release 10: header weather box; hidden header buttons (My teams is in the Football fold) */
+#awakeBtn,#settingsBtn{display:none!important}
+.hdr-wx{display:grid;grid-template-columns:auto auto;gap:2px 12px;align-items:baseline;background:#fff;color:#141414;border:var(--ol) solid #141414;padding:6px 14px;margin-right:auto}
+.hdr-wx:empty{display:none}
+.hw-place{grid-column:1/-1;font:20px var(--cap-font)}
+.hw-t{font:800 44px/1 var(--num-font);grid-row:span 2}
+.hw-h{font-size:17px;font-weight:700}
+.hw-aqi{font:17px var(--cap-font);background:var(--aq);border:2px solid #141414;padding:0 6px}
+.top{align-items:stretch}
+.top .top-right{flex-direction:column;align-items:flex-end;justify-content:space-between;gap:10px}
+.top .top-right .hdr-wx{margin-right:0}
+.cl-off{font:26px var(--cap-font);background:var(--c-sand);color:#141414;border:3px solid var(--outline);padding:6px 12px;text-align:center}
+.ev-row{display:grid;grid-template-columns:4.2em 6.4em minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 0;border-bottom:2px dotted var(--rowline)}
+.ev-row b{font:800 18px var(--num-font)}
+.ev-ty{font:15px var(--cap-font);border:2px solid var(--outline);text-align:center;color:#141414;background:var(--lc)}
+.ev-tx{font-weight:700;font-size:17px}
+.ev-tx small{display:block;font-weight:400;color:var(--mute);font-size:14px}
+.ev-row button{min-height:44px;min-width:44px;border:2px solid var(--outline);border-radius:8px;background:var(--bg);cursor:pointer}
+.ev-row button.sure{background:var(--c-red);color:#fff}
+.top .clock{align-self:center}

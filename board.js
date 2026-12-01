@@ -75,7 +75,7 @@ async function reload() {
     errMsg = 'No connection to the Google Sheet. The board shows the last saved data.';
   }
   if (state === 'ok') badKey = false;
-  renderLeaves(); renderClasses();
+  renderLeaves(); renderClasses(); renderEvents();
 }
 
 /* ---------- 3. Leaves panel: EL, CL, comp offs. Half days allowed. ---------- */
@@ -168,13 +168,15 @@ document.addEventListener('input', e => {
 });
 
 /* ---------- 4. My classes: tomorrow, this week, next week. Holidays hide the classes. ---------- */
+const addDays = (ymd, n) => { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 // Today before 18:00, Tomorrow from 18:00. A tap holds until the next switch (18:00 or midnight).
-const period = () => { const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date())) % 24; return todayStr() + (h >= 18 ? 'E' : 'D'); };
-const autoView = () => period().endsWith('E') ? 'tomorrow' : 'today';
+const istHour = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date())) % 24;
+// 06:00–18:00 shows Today; 18:00–06:00 shows Tomorrow (after midnight, that "tomorrow" is the new today)
+const period = () => { const h = istHour(), t = todayStr(); return h >= 18 ? t + 'E' : h < 6 ? addDays(t, -1) + 'E' : t + 'D'; };
+const autoView = () => istHour() >= 18 ? 'tomorrow' : 'today';
 let clManual = get('clManual');
 const clViewNow = () => (clManual && clManual.p === period()) ? clManual.v : autoView();
-const addDays = (ymd, n) => { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const dow = ymd => new Date(ymd + 'T12:00:00Z').getUTCDay();
 function slotTime(label) {   // "1:30–2:15" -> "13:30"
   const m = /(\d{1,2}):(\d{2})/.exec(label || ''); if (!m) return label || '';
@@ -186,9 +188,68 @@ function dayBlock(ymd, title) {
   const list = (tt && tt.days && tt.days[DAYS[dow(ymd)]]) || [];
   const head = `<div class="cl-day"><b>${esc(title)}</b> <span>${nice(ymd)}</span></div>`;
   if (hol.length) return head + `<p class="cl-hol">Holiday: ${esc(hol.map(h => h.title).join(', '))}</p>`;
+  if (!list.length && dow(ymd) === 1) {   // Monday is the P-Day: no classes
+    const ev = eventsOn(ymd);
+    return head + (ev.length ? '<p class="lv-note">P-Day. Other work:</p>' + ev.map(evRow).join('') : '<p class="cl-off">Off Day</p>');
+  }
   if (!list.length) return head + '<p class="lv-note">No classes.</p>';
   return head + list.map(c => `<div class="cl-row"><b>${esc(slotTime(c.label))}</b><span class="cl-cls">${esc(c.cls)}</span><span class="cl-room">${c.room ? 'Room ' + esc(c.room) : ''}</span></div>`).join('');
 }
+const wd = ymd => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dow(ymd)];
+
+/* ---------- 5. College events: Meeting, Exam Work, Other. Next 3 days. ---------- */
+const EV_TYPES = { meeting: 'Meeting', exam: 'Exam Work', other: 'Other' };
+const EV_COL = { meeting: '#c7b6f0', exam: '#ffb3a8', other: '#cfe0fb' };
+const evRows = () => ((data && data.data && data.data.Events) || []).filter(r => EV_TYPES[r.panel]);
+const eventsOn = ymd => evRows().filter(r => String(r.date).slice(0, 10) === ymd).sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+const hhmm = v => { const m = /(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? m[1].padStart(2, '0') + ':' + m[2] : ''; };
+const evRow = r => `<div class="ev-row"><b>${esc(hhmm(r.start) || 'All day')}</b><span class="ev-ty" style="--lc:${EV_COL[r.panel]}">${esc(EV_TYPES[r.panel])}</span>
+  <span class="ev-tx">${esc(r.title)}${r.place ? `<small>${esc(r.place)}</small>` : ''}</span>
+  <button type="button" data-evdel="${esc(r.id)}" class="${evSure === String(r.id) ? 'sure' : ''}">${evSure === String(r.id) ? 'Delete?' : '✕'}</button></div>`;
+let evSure = null, evForm = { date: '', start: '', panel: 'meeting', title: '', place: '' }, evSaving = false;
+function renderEvents() {
+  const box = $('evBox'); if (!box) return;
+  if (!key() || badKey) { box.innerHTML = '<p class="lv-note">Type the secret key in the Leaves panel first.</p>'; return; }
+  const t = todayStr();
+  if (!evForm.date) evForm.date = t;
+  const days = [0, 1, 2].map(i => addDays(t, i));
+  box.innerHTML = days.map((d, i) => {
+    const list = eventsOn(d);
+    return `<div class="cl-day"><b>${i === 0 ? 'Today (' + wd(d) + ')' : i === 1 ? 'Tomorrow (' + wd(d) + ')' : new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })}</b> <span>${nice(d)}</span></div>` +
+      (list.length ? list.map(evRow).join('') : '<p class="lv-note">Nothing scheduled.</p>');
+  }).join('') + `
+    <details class="fold" id="evAdd"${evForm.open ? ' open' : ''}><summary><span class="f-more">Add an event</span><span class="f-less">Close</span></summary>
+    <form id="evForm" class="lv-form">
+      <label>Date<input id="evDate" type="date" value="${esc(evForm.date)}" required></label>
+      <label>Time (optional)<input id="evStart" type="time" value="${esc(evForm.start)}"></label>
+      <label>Type<select id="evType">${Object.entries(EV_TYPES).map(([k, v]) => `<option value="${k}"${evForm.panel === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Place (optional)<input id="evPlace" type="text" maxlength="60" value="${esc(evForm.place)}"></label>
+      <label class="wide">What<input id="evTitle" type="text" maxlength="100" required value="${esc(evForm.title)}"></label>
+      <button class="text-btn wide" type="submit"${evSaving ? ' disabled' : ''}>${evSaving ? 'Saving…' : 'Save'}</button>
+    </form></details>`;
+}
+const readEvForm = () => ({ open: true, date: $('evDate').value, start: $('evStart').value, panel: $('evType').value, title: $('evTitle').value, place: $('evPlace').value });
+document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#evForm')) evForm = readEvForm(); });
+document.addEventListener('toggle', e => { if (e.target.id === 'evAdd') evForm.open = e.target.open; }, true);
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'evForm') return;
+  e.preventDefault();
+  evForm = readEvForm(); if (!evForm.date || !evForm.title.trim()) return;
+  evSaving = true; renderEvents();
+  try {
+    await call({ action: 'save', tab: 'Events', row: { panel: evForm.panel, date: evForm.date, start: evForm.start, title: evForm.title.trim(), place: evForm.place.trim() } });
+    evForm = { date: '', start: '', panel: evForm.panel, title: '', place: '', open: false };
+    evSaving = false; await reload();
+  } catch (err) { evSaving = false; state = 'err'; errMsg = 'Could not save the event. Check the internet connection.'; renderEvents(); renderLeaves(); }
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-evdel]'); if (!b) return;
+  const id = b.dataset.evdel;
+  if (evSure !== id) { evSure = id; renderEvents(); setTimeout(() => { if (evSure === id) { evSure = null; renderEvents(); } }, 5000); return; }
+  evSure = null;
+  try { await call({ action: 'delete', tab: 'Events', id }); await reload(); } catch (err) { renderEvents(); }
+});
+
 function nextHoliday() {
   const h = data && data.holidays;
   if (!Array.isArray(h)) return `<p class="lv-err">Could not read the holiday calendar.${h && h.error ? ' ' + esc(h.error) : ''}</p>`;
@@ -203,16 +264,37 @@ function renderClasses() {
   if (tt.error) { box.innerHTML = `<p class="lv-err">Could not read the timetable sheet.</p><p class="lv-note">${esc(tt.error)}</p>`; return; }
   const today = todayStr();
   const clView = clViewNow();
-  const body = clView === 'today' ? dayBlock(today, 'Today') : dayBlock(addDays(today, 1), 'Tomorrow');
+  const body = clView === 'today' ? dayBlock(today, 'Today (' + wd(today) + ')') : dayBlock(addDays(today, 1), 'Tomorrow (' + wd(addDays(today, 1)) + ')');
   box.innerHTML = `<div class="seg cl-seg">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
     ${body}${nextHoliday()}<p class="lv-note">From the tab “${esc(tt.tab)}”.</p>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clManual = { v: b.dataset.clv, p: period() }; set('clManual', clManual); renderClasses(); } });
 
-renderLeaves(); renderClasses();
-setInterval(renderClasses, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
+renderLeaves(); renderClasses(); renderEvents();
+setInterval(() => { renderClasses(); if (!document.activeElement.closest('#evForm')) renderEvents(); }, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
 reload();
 setInterval(() => { if (!document.hidden && state !== 'saving' && !document.activeElement.closest('#lvForm')) reload(); }, 10 * 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data && Date.now() - data.at > 10 * 60000) reload(); });
-window.mdBoard = { reload };
+/* ---------- 6. header: temperature, humidity, air quality (first place in the Weather panel) ---------- */
+const AQI = [[50, 'Good', '#6cc070'], [100, 'Moderate', '#ffd23f'], [150, 'Poor', '#f28c28'], [200, 'Unhealthy', '#e63b2e'], [300, 'Very poor', '#8e6bd8'], [1e9, 'Hazardous', '#7a1f1f']];
+async function headerWx() {
+  const pl = (get('places') || [])[0] || { name: 'Kolkata', lat: 22.5626, lon: 88.363 };
+  try {
+    const [w, a] = await Promise.all([
+      fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pl.lat}&longitude=${pl.lon}&current=temperature_2m,relative_humidity_2m&timezone=auto`).then(r => r.json()),
+      fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${pl.lat}&longitude=${pl.lon}&current=us_aqi&timezone=auto`).then(r => r.json())]);
+    const v = { name: pl.name, t: w.current.temperature_2m, h: w.current.relative_humidity_2m, aqi: a.current.us_aqi, at: Date.now() };
+    set('hdrwx', v); drawHeaderWx(v);
+  } catch (e) { drawHeaderWx(get('hdrwx')); }
+}
+function drawHeaderWx(v) {
+  const box = $('hdrWx'); if (!box || !v) return;
+  const q = AQI.find(x => v.aqi <= x[0]) || AQI[0];
+  box.innerHTML = `<span class="hw-place">${esc(v.name)}</span><span class="hw-t">${Math.round(v.t)}°</span>
+    <span class="hw-h">💧 ${Math.round(v.h)}%</span><span class="hw-aqi" style="--aq:${q[2]}">AQI ${Math.round(v.aqi)} · ${q[1]}</span>`;
+}
+drawHeaderWx(get('hdrwx')); headerWx();
+setInterval(() => { if (!document.hidden) headerWx(); }, 30 * 60000);
+
+window.mdBoard = { reload: () => { headerWx(); return reload(); } };
 })();
