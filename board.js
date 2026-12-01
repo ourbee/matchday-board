@@ -169,7 +169,11 @@ document.addEventListener('input', e => {
 
 /* ---------- 4. My classes: tomorrow, this week, next week. Holidays hide the classes. ---------- */
 const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-let clView = get('clView') || 'tomorrow';
+// Today before 18:00, Tomorrow from 18:00. A tap holds until the next switch (18:00 or midnight).
+const period = () => { const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date())) % 24; return todayStr() + (h >= 18 ? 'E' : 'D'); };
+const autoView = () => period().endsWith('E') ? 'tomorrow' : 'today';
+let clManual = get('clManual');
+const clViewNow = () => (clManual && clManual.p === period()) ? clManual.v : autoView();
 const addDays = (ymd, n) => { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const dow = ymd => new Date(ymd + 'T12:00:00Z').getUTCDay();
 function slotTime(label) {   // "1:30–2:15" -> "13:30"
@@ -192,19 +196,15 @@ function renderClasses() {
   if (!tt) { box.innerHTML = `<p class="lv-note">${state === 'loading' ? 'Loading…' : 'No timetable yet. Install the new Apps Script (release 7), then tap Refresh.'}</p>`; return; }
   if (tt.error) { box.innerHTML = `<p class="lv-err">Could not read the timetable sheet.</p><p class="lv-note">${esc(tt.error)}</p>`; return; }
   const today = todayStr();
-  let body = '';
-  if (clView === 'tomorrow') body = dayBlock(addDays(today, 1), 'Tomorrow');
-  else {
-    const thisMon = dow(today) === 0 ? addDays(today, 1) : addDays(today, 1 - dow(today));   // on Sunday, "this week" is the coming week
-    const mon = clView === 'next' ? addDays(thisMon, 7) : thisMon;
-    body = [0, 1, 2, 3, 4, 5].map(i => { const d = addDays(mon, i); return d < today && clView === 'week' ? '' : dayBlock(d, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i]); }).join('');
-  }
-  box.innerHTML = `<div class="seg cl-seg">${[['tomorrow', 'Tomorrow'], ['week', 'This week'], ['next', 'Next week']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+  const clView = clViewNow();
+  const body = clView === 'today' ? dayBlock(today, 'Today') : dayBlock(addDays(today, 1), 'Tomorrow');
+  box.innerHTML = `<div class="seg cl-seg">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
     ${body}<p class="lv-note">From the tab “${esc(tt.tab)}”.${data.holidays && data.holidays.length === 0 ? ' No holiday calendar yet.' : ''}</p>`;
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clView = b.dataset.clv; set('clView', clView); renderClasses(); } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clManual = { v: b.dataset.clv, p: period() }; set('clManual', clManual); renderClasses(); } });
 
 renderLeaves(); renderClasses();
+setInterval(renderClasses, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
 reload();
 setInterval(() => { if (!document.hidden && state !== 'saving' && !document.activeElement.closest('#lvForm')) reload(); }, 10 * 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data && Date.now() - data.at > 10 * 60000) reload(); });
