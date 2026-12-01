@@ -189,6 +189,12 @@ function dayBlock(ymd, title) {
   if (!list.length) return head + '<p class="lv-note">No classes.</p>';
   return head + list.map(c => `<div class="cl-row"><b>${esc(slotTime(c.label))}</b><span class="cl-cls">${esc(c.cls)}</span><span class="cl-room">${c.room ? 'Room ' + esc(c.room) : ''}</span></div>`).join('');
 }
+function nextHoliday() {
+  const h = data && data.holidays;
+  if (!Array.isArray(h)) return `<p class="lv-err">Could not read the holiday calendar.${h && h.error ? ' ' + esc(h.error) : ''}</p>`;
+  const t = todayStr(), n = h.filter(x => x.date >= t).sort((a, b) => a.date.localeCompare(b.date))[0];
+  return n ? `<p class="lv-note">Next college holiday: <b>${esc(n.title)}</b>, ${nice(n.date)}</p>` : '<p class="lv-note">No college holiday in the next 120 days.</p>';
+}
 function renderClasses() {
   const box = $('clBox'); if (!box) return;
   if (!key() || badKey) { box.innerHTML = '<p class="lv-note">Type the secret key in the Leaves panel first.</p>'; return; }
@@ -199,7 +205,7 @@ function renderClasses() {
   const clView = clViewNow();
   const body = clView === 'today' ? dayBlock(today, 'Today') : dayBlock(addDays(today, 1), 'Tomorrow');
   box.innerHTML = `<div class="seg cl-seg">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-    ${body}<p class="lv-note">From the tab “${esc(tt.tab)}”.${data.holidays && data.holidays.length === 0 ? ' No holiday calendar yet.' : ''}</p>`;
+    ${body}${nextHoliday()}<p class="lv-note">From the tab “${esc(tt.tab)}”.</p>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clManual = { v: b.dataset.clv, p: period() }; set('clManual', clManual); renderClasses(); } });
 
