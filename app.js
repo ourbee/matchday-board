@@ -633,12 +633,10 @@ function renderWeather() {
     </article>`;
   }).join('');
 }
-function setPanel(name) {
-  opts.panel = name === 'weather' ? 'weather' : 'football'; store.set('opts', opts);
-  $('w-football').hidden = opts.panel !== 'football'; $('w-weather').hidden = opts.panel !== 'weather';
-  $('settingsBtn').hidden = opts.panel !== 'football';
-  document.querySelectorAll('#panelNav [data-panel]').forEach(b => { const on = b.dataset.panel === opts.panel; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-  if (opts.panel === 'weather') { renderWeather(); $('wxAuto').value = opts.wxAuto; refreshWeather(false); }
+function setPanel() {
+  // all panels show together on the board (release 5); the name is kept for old saved settings
+  $('w-football').hidden = false; $('w-weather').hidden = false; $('settingsBtn').hidden = false;
+  renderWeather(); $('wxAuto').value = opts.wxAuto; refreshWeather(false);
   updateJump();
 }
 let wxTimer = null;
@@ -814,7 +812,7 @@ document.addEventListener('pointerdown', () => { if (!ac || ac.state !== 'runnin
 $('settingsBtn').addEventListener('click', openDrawer);
 $('closeDrawer').addEventListener('click', closeDrawer);
 $('drawer').addEventListener('click', e => { if (e.target === $('drawer')) closeDrawer(); });
-$('refreshBtn').addEventListener('click', () => { keepAwake(); if (opts.panel === 'weather') refreshWeather(true); else refresh(false, true); });
+$('refreshBtn').addEventListener('click', () => { keepAwake(); refreshWeather(true); refresh(false, true); if (window.mdBoard) window.mdBoard.reload(); });
 document.querySelectorAll('#panelNav [data-panel]').forEach(b => b.addEventListener('click', () => setPanel(b.dataset.panel)));
 let wxSearchTimer = null;
 $('wxSearch').addEventListener('input', () => { clearTimeout(wxSearchTimer); wxSearchTimer = setTimeout(searchPlaces, 300); });
@@ -858,7 +856,7 @@ setInterval(() => { shift = (shift + 1) % 4; $('app').style.transform = `transla
 setInterval(() => { if ($('drawer').hidden) render(); }, 60000);
 scheduleAuto();
 // weather: every 30 minutes, refresh only if the weather panel is open, the data is old, and you chose hourly updates
-setInterval(() => { if (opts.panel === 'weather' && opts.wxAuto === 'hourly' && !document.hidden) refreshWeather(false); }, 30 * 60000);
+setInterval(() => { if (opts.wxAuto === 'hourly' && !document.hidden) refreshWeather(false); }, 30 * 60000);
 // at start: load data only if there is none yet, or if you chose automatic updates and the data is old
 if ((favs.length || comps.length) && (!lastOk || (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS))) refresh();
 else { scheduleLive(); if (favs.some(f => !formCache[f.id])) refreshExtras(false); }

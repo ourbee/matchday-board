@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Matchday Board</title>
-<meta name="theme-color" content="#f3f6f1">
+<meta name="theme-color" content="#7cc6ee">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,8 +18,9 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
 <link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=Patrick+Hand+SC&family=Comic+Neue:wght@400;700&family=Rubik:wght@600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="comic.css">
 </head>
 <body>
 
@@ -38,6 +39,15 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
 
 <div id="app" class="app">
   <header class="top">
+    <svg class="scene-art" viewBox="0 0 1000 170" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <circle cx="860" cy="48" r="30" fill="#ffd23f" stroke="#141414" stroke-width="4"/>
+      <path d="M120 40 q20-22 44-6 q22-14 38 6 q18 2 10 16 h-100 q-12-10 8-16z" fill="#fff" stroke="#141414" stroke-width="4"/>
+      <path d="M600 30 q16-16 34-4 q16-10 28 4 q14 2 8 12 h-78 q-8-8 8-12z" fill="#fff" stroke="#141414" stroke-width="4"/>
+      <rect x="0" y="140" width="1000" height="30" fill="#5fb3e6" stroke="#141414" stroke-width="4"/>
+      <g fill="none" stroke="#141414" stroke-width="5"><path d="M380 140 V60 M560 140 V60 M380 60 L470 128 L560 60 M380 60 Q470 120 560 60 M330 128 H610"/></g>
+      <g fill="#e63b2e" stroke="#141414" stroke-width="3"><rect x="365" y="56" width="30" height="86"/><rect x="545" y="56" width="30" height="86"/></g>
+      <path d="M0 140 h40 v-30 h30 v30 h30 v-46 h26 v46 h40 v-20 h30 v20 M640 140 h40 v-36 h30 v36 h40 v-22 h34 v22 h60 v-40 h26 v40 h130" fill="#f3d9a4" stroke="#141414" stroke-width="4"/>
+    </svg>
     <div class="clock">
       <div id="time" class="time">--:--</div>
       <div id="date" class="date"></div>
@@ -58,14 +68,10 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
     </div>
   </header>
 
-  <nav id="panelNav" class="tabs panelnav" aria-label="Panels">
-    <button type="button" data-panel="football" class="on">Football</button>
-    <button type="button" data-panel="weather">Weather</button>
-  </nav>
-
   <main id="widgets" class="widgets">
     <!-- Widget: football. More widgets (calendar etc.) can be added as sibling <section class="widget"> blocks. -->
-    <section class="widget widget-football" id="w-football">
+    <section class="widget widget-football" id="w-football" data-panel="football">
+      <div class="cap" style="--c:var(--c-green)"><span class="grip" aria-hidden="true">⠿</span>Football</div>
       <div class="tabrow">
         <nav id="tabs" class="tabs" role="tablist" aria-label="Football views">
           <button type="button" role="tab" data-tab="matches" class="on">Matches</button>
@@ -99,8 +105,9 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
     </section>
 
     <!-- Widget: weather -->
-    <section class="widget widget-weather" id="w-weather" hidden>
-      <div class="tabrow"><h2 class="ptitle">Weather</h2><span id="wxStatus" class="status"></span></div>
+    <section class="widget widget-weather" id="w-weather" data-panel="weather">
+      <div class="cap" style="--c:var(--c-sky)"><span class="grip" aria-hidden="true">⠿</span>Weather</div>
+      <div class="tabrow"><span id="wxStatus" class="status"></span></div>
       <div id="wxBox" class="wxcards"></div>
       <div class="wxadd">
         <h3>Add a place</h3>
@@ -112,6 +119,11 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
           <select id="wxAuto"><option value="hourly">Every hour (only while this panel is open)</option><option value="manual">Only when I tap Refresh</option></select></label>
         <p class="fine">Weather data: Open-Meteo. Times for each place are the local time of that place.</p>
       </div>
+    </section>
+    <!-- Widget: leaves (data from the Google Sheet) -->
+    <section class="widget widget-leaves" id="w-leaves" data-panel="leaves">
+      <div class="cap" style="--c:var(--c-sun)"><span class="grip" aria-hidden="true">⠿</span>Leaves</div>
+      <div id="lvBox"></div>
     </section>
   </main>
 </div>
@@ -195,5 +207,6 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
 <video id="keepVideo" src="keepawake.mp4" muted playsinline loop preload="auto" aria-hidden="true"></video>
 
 <script src="app.js"></script>
+<script src="board.js"></script>
 </body>
 </html>

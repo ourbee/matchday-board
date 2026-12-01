@@ -1,0 +1,88 @@
+/*
+COMIC LOOK (release 5, approved in Phase 2): "ligne claire" — bold black outlines, flat bright colours,
+caption labels, a scene header with the clock in a speech balloon. Layout A "Strip", portrait first.
+This file sits on top of style.css and only changes the look.
+*/
+:root{
+  --c-sky:#7cc6ee; --c-sun:#ffd23f; --c-red:#e63b2e; --c-blue:#2a6fdb; --c-green:#6cc070; --c-pink:#f4a6c0; --c-sand:#f3d9a4;
+  --ol:4px; --cap-font:"Patrick Hand SC","Comic Neue",system-ui,sans-serif; --num-font:"Rubik",system-ui,sans-serif;
+}
+:root[data-theme=light]{
+  --bg:#fbf7ec; --bg2:#ffffff; --card:#ffffff; --line:#141414; --ink:#141414; --mute:#4d4d4d;
+  --chalk:#141414; --on-chalk:#ffffff; --strong:#000; --rowline:rgba(0,0,0,.14); --faint2:rgba(0,0,0,.06); --stripe:transparent;
+  --outline:#141414; --paper:#fbf7ec;
+}
+:root[data-theme=dark]{
+  --bg:#1b1d24; --bg2:#262934; --card:#262934; --line:#f2efe6; --ink:#f2efe6; --mute:#b9b6ad;
+  --chalk:#ffd23f; --on-chalk:#141414; --strong:#fff; --rowline:rgba(255,255,255,.14); --faint2:rgba(255,255,255,.07); --stripe:transparent;
+  --outline:#f2efe6; --paper:#1b1d24;
+}
+body{font-family:"Comic Neue",Inter,system-ui,sans-serif}
+h1,h2,h3,.day,.gname{font-family:var(--cap-font);font-weight:400}
+
+/* scene header with the clock balloon */
+.top{position:relative;border:var(--ol) solid #141414;background:var(--c-sky);padding:16px 20px;min-height:150px;align-items:center;overflow:hidden}
+.scene-art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.top .clock,.top .top-right{position:relative;z-index:1}
+.top .clock{background:#fff;color:#141414;border:var(--ol) solid #141414;border-radius:20px;padding:6px 20px 10px}
+.top .time{font-family:var(--num-font);font-weight:800;font-size:clamp(56px,9vw,96px);color:#141414}
+.top .date{font-family:var(--cap-font);font-size:22px;color:#141414;margin-top:2px}
+.top .time small{color:#555}
+.top-right{justify-content:flex-end}
+
+/* buttons: flat with an offset shadow, like a printed panel */
+.btn-main,.btn-sec,.pill,.link-btn,.text-btn,.tabs button,.seg button,.big-btn,.jump button,.tbtn{border:3px solid var(--outline);border-radius:10px;box-shadow:3px 3px 0 var(--outline)}
+.btn-sec,.pill{background:var(--bg2);color:var(--ink)}
+.top .btn-sec,.top .pill{background:#fff;color:#141414;border-color:#141414;box-shadow:3px 3px 0 #141414}
+.top .btn-main{background:var(--c-sun);color:#141414;border:3px solid #141414;box-shadow:3px 3px 0 #141414}
+.tabs button.on,.seg button.on,.tbtn.on{background:var(--c-sun);color:#141414;border-color:var(--outline)}
+button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--outline)}
+
+/* the board: panels in a grid (Strip). Portrait: 2 columns. Landscape: 3 columns. */
+.widgets{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px;grid-auto-flow:row dense;align-items:start}
+@media (orientation:landscape) and (min-width:1000px){.widgets{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){.widgets{grid-template-columns:minmax(0,1fr)}}
+.widget{border:var(--ol) solid var(--outline);background:var(--bg2);position:relative;padding:0 16px 16px;max-height:78vh;overflow:auto;-webkit-overflow-scrolling:touch}
+.widget-football{grid-column:span 2}
+@media (max-width:640px){.widget-football{grid-column:auto}}
+.cap{position:sticky;top:0;z-index:3;display:inline-flex;align-items:center;gap:10px;margin:0 0 12px -16px;background:var(--c,var(--c-sun));color:#141414;
+  border-right:var(--ol) solid var(--outline);border-bottom:var(--ol) solid var(--outline);font:26px/1 var(--cap-font);padding:8px 16px 7px 10px;
+  min-height:48px;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.cap .grip{font-size:24px;opacity:.7}
+.widget.dragging{opacity:.55;outline:6px dashed var(--c-red);outline-offset:-10px}
+body.drag-on{cursor:grabbing}
+body.drag-on .widget{transition:transform .12s}
+
+/* football / weather details in the comic look */
+.hero{background:var(--bg);border:3px solid var(--outline);border-radius:0;box-shadow:none}
+.hero::after{display:none}
+.crest{filter:none}
+.kick,.score,.row .t,.tp,.wbig{font-family:var(--num-font);font-weight:800}
+.tcard,.fcard,.wcard{border:3px solid var(--outline);border-radius:0}
+.hcell,.dcell{border:2px solid var(--outline);border-radius:0}
+.wcard h4{font-family:var(--cap-font);font-weight:400}
+.ptitle{display:none}
+@media(min-width:1100px){.fixtures{columns:1}}
+.drawer-panel{border-left:var(--ol) solid var(--outline)}
+.alertbox{background:var(--c-sun);color:#141414;border:var(--ol) solid #141414;border-radius:0}
+.alertbox .text-btn{background:#141414;color:#fff}
+
+/* leaves panel */
+.lv-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.lv-sum div{border:3px solid var(--outline);text-align:center;padding:8px 4px;background:var(--lc);color:#141414}
+.lv-sum b{display:block;font:800 40px/1 var(--num-font);margin:4px 0}
+.lv-sum span{font:20px var(--cap-font)}
+.lv-sum small{display:block;font-size:14px}
+.lv-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.lv-form label{display:grid;gap:4px;font-size:15px;color:var(--mute)}
+.lv-form input,.lv-form select{min-height:48px;font-size:17px;border:3px solid var(--outline);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px;width:100%}
+.lv-form .wide{grid-column:1/-1}
+.lv-list{margin-top:14px;display:grid;gap:6px}
+.lv-row{display:grid;grid-template-columns:5.5em 4.5em minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:2px dotted var(--rowline);padding:4px 0;font-size:16px}
+.lv-row b{font-family:var(--num-font)}
+.lv-row .ty{font:17px var(--cap-font);border:2px solid var(--outline);text-align:center;color:#141414;background:var(--lc)}
+.lv-row button{min-height:44px;min-width:44px;border:2px solid var(--outline);border-radius:8px;background:var(--bg);font-size:15px;cursor:pointer}
+.lv-row button.sure{background:var(--c-red);color:#fff}
+.lv-note{color:var(--mute);font-size:14px;margin:10px 0 0}
+.lv-err{color:var(--c-red);font-weight:700}
+.sec-h{font:22px var(--cap-font);margin:16px 0 6px}
