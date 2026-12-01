@@ -6,8 +6,9 @@
 const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
 const LEAGUES_URL = 'https://site.api.espn.com/apis/site/v2/leagues/dropdown?sport=soccer&limit=500';
 const TZ = 'Asia/Kolkata';
-const FULL_REFRESH_MS = 10 * 60 * 1000;      // every 10 minutes
-const LIVE_REFRESH_MS = 60 * 1000;           // every minute while a match is on
+const STANDINGS = 'https://site.api.espn.com/apis/v2/sports/soccer/';
+const AUTO_MS = 3 * 60 * 60 * 1000;          // "automatic" updates: every 3 hours (only if you choose this)
+const LIVE_REFRESH_MS = 60 * 1000;           // every minute while a match is on (only if you choose this)
 const RESULTS_DAYS = 3;
 const DAY_MS = 86400000;
 
@@ -20,7 +21,11 @@ const store = {
 };
 let favs = store.get('favs', []);           // teams I follow: [{id,name,logo,league}]
 let comps = store.get('comps', []);         // whole competitions I follow: [{id,name}]
-let opts = Object.assign({ days: 14, clock: '24', night: true }, store.get('opts', {}));
+// auto: manual = only when I tap Refresh or change teams | open = also when the app opens | live = also every minute during a match | 3h = every 3 hours
+let opts = Object.assign({ days: 14, clock: '24', night: true, theme: 'light', scope: 'all', auto: 'manual', rem: [], tab: 'matches' }, store.get('opts', {}));
+let formCache = store.get('form', {});      // { teamId: { t, last: [last finished matches], cs: { slug: latest stage in that competition } } }
+let tableCache = store.get('tables', {});   // { slug: { t, none, name, season, groups: [{name, rows}] } }
+let fired = store.get('fired', {});         // reminders that already rang: { 'eventId@minutes': time }
 let dayCache = store.get('days', {});       // { 'YYYYMMDD': { t: fetchedAt, k: favKey, ev: [parsed events of my teams] } }
 let leagueNames = store.get('leagueNames', null); // { ts, map: { leagueId: name } }
 let lastOk = store.get('lastOk', 0);
@@ -62,6 +67,18 @@ function tickClock() {
   $('date').textContent = now.toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const h = hourOf(now);
   $('dim').classList.toggle('on', !!opts.night && (h >= 23 || h < 7));
+  applyTheme(h);
+  checkReminders();
+}
+
+/* ---------- light / dark ---------- */
+function applyTheme(h) {
+  const t = opts.theme === 'auto' ? ((h >= 18 || h < 7) ? 'dark' : 'light') : (opts.theme === 'dark' ? 'dark' : 'light');
+  if (document.documentElement.dataset.theme !== t) {
+    document.documentElement.dataset.theme = t;
+    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'dark' ? '#0a1f16' : '#f3f6f1';
+  }
+  const b = $('themeTxt'); if (b) b.textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
 }
 
 /* ---------- keep awake ---------- */
@@ -84,7 +101,7 @@ function showAwake() {
   $('awakeTxt').textContent = on ? 'Screen stays on' : 'Tap to keep screen on';
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { keepAwake(); refresh(); }
+  if (document.visibilityState === 'visible') { keepAwake(); if (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS) refresh(); }
 });
 
 /* ---------- fetching ---------- */
@@ -93,6 +110,14 @@ async function getJSON(url) {
     const r = await fetch(url, { cache: 'no-store' });
     return r.ok ? await r.json() : null;
   } catch (e) { return null; }
+}
+
+// Like getJSON, but also says WHY it failed (404 = "does not exist", other = network problem)
+async function getStatus(url) {
+  try {
+    const r = await fetch(url, { cache: 'no-store' });
+    return { status: r.status, data: r.ok ? await r.json() : null };
+  } catch (e) { return { status: 0, data: null }; }
 }
 
 // ESPN lists every competition with a number. We keep that list for 30 days to show competition names.
@@ -171,9 +196,9 @@ function buildEvents() {
 }
 
 let refreshing = false, liveTimer = null;
-async function refresh(live) {
+async function refresh(live, force) {
   if (refreshing) return;
-  if (!favs.length && !comps.length) { events = []; render(); return; }
+  if (!favs.length && !comps.length) { events = []; render(); renderTabs(); return; }
   refreshing = true; $('refreshBtn').classList.add('spin');
   let failed = false;
   try {
@@ -184,7 +209,7 @@ async function refresh(live) {
     const todo = [];
     for (let o = lo; o <= hi; o++) {
       const key = ymd(new Date(now + o * DAY_MS)), c = dayCache[key];
-      const ttl = live ? 0 : (o >= -1 && o <= 1) ? 9 * 60000 : o >= 2 ? 3 * 3600000 : 12 * 3600000;
+      const ttl = live ? 0 : (o >= -1 && o <= 1) ? (force ? 0 : 9 * 60000) : o >= 2 ? 3 * 3600000 : 12 * 3600000;
       if (!c || c.k !== k || now - c.t >= ttl) todo.push(key);
     }
     const res = await pool(todo, 5, fetchDay);
@@ -200,12 +225,95 @@ async function refresh(live) {
   refreshing = false; $('refreshBtn').classList.remove('spin');
   render(failed ? 'Could not reach the match feed — showing saved fixtures.' : null);
   scheduleLive();
+  if (!live) refreshExtras(!!force);   // recent form and tables (a few more requests, only on a full refresh)
 }
 function scheduleLive() {
   clearTimeout(liveTimer);
+  if (opts.auto !== 'live') return;     // by default the board does NOT refresh by itself
   const now = Date.now();
   const hot = events.some(e => e.state === 'in' || (e.state === 'pre' && new Date(e.date) - now < 15 * 60000 && new Date(e.date) - now > -3 * 3600000));
   if (hot) liveTimer = setTimeout(() => refresh(true), LIVE_REFRESH_MS);
+}
+
+/* ---------- recent form and tables ---------- */
+const scoreVal = s => { if (s && typeof s === 'object') s = s.displayValue ?? s.value; return s == null || s === '' ? null : Number(s); };
+const isFriendly = slug => /friendly|emirates_cup/.test(slug || '');
+async function fetchForm(f) {
+  let d = await getJSON(`${BASE}all/teams/${f.id}/schedule`);
+  if (!d) return null;
+  if (!Array.isArray(d.events) || !d.events.length) {
+    // For some teams (for example Bayern Munich) ESPN gives an empty list unless the season is named
+    const y = Number(ymd(new Date()).slice(0, 4)), m = Number(ymd(new Date()).slice(4, 6));
+    for (const yr of [m >= 7 ? y : y - 1, m >= 7 ? y + 1 : y]) {
+      d = await getJSON(`${BASE}all/teams/${f.id}/schedule?season=${yr}`);
+      if (d && Array.isArray(d.events) && d.events.length) break;
+    }
+    if (!d || !Array.isArray(d.events)) return null;
+  }
+  const done = [];
+  for (const e of d.events) {
+    const c = e.competitions && e.competitions[0]; if (!c || !c.competitors || c.competitors.length < 2) continue;
+    const ty = (c.status && c.status.type) || {};
+    if (ty.state !== 'post' && !ty.completed) continue;
+    const l = e.league || {};
+    done.push({
+      d: e.date, sl: l.slug || '', lg: l.name || '', sn: (e.season && e.season.displayName) || '', st: (e.seasonType && e.seasonType.name) || '',
+      c: c.competitors.map(x => [String((x.team || {}).id || ''), ((x.team || {}).shortDisplayName || (x.team || {}).displayName || '?'), scoreVal(x.score), x.homeAway === 'home' ? 1 : 0, x.winner ? 1 : 0, x.shootoutScore == null ? null : x.shootoutScore]).sort((a, b) => b[3] - a[3])
+    });
+  }
+  done.sort((a, b) => new Date(b.d) - new Date(a.d));
+  const cs = {};
+  for (const m of done) {
+    if (!m.sl || isFriendly(m.sl) || cs[m.sl]) continue;
+    const me = m.c.find(x => x[0] === String(f.id)), ot = m.c.find(x => x !== me);
+    if (!me || !ot) continue;
+    cs[m.sl] = { name: m.lg, sn: m.sn, st: m.st, d: m.d, res: me[4] ? 'W' : ot[4] ? 'L' : 'D', sc: `${me[2]}–${ot[2]}`, pen: me[5] != null ? `${me[5]}–${ot[5]}` : '' };
+  }
+  return { last: done.slice(0, 8), cs };
+}
+async function fetchTable(slug) {
+  const r = await getStatus(`${STANDINGS}${slug}/standings`);
+  if (r.status === 400 || r.status === 404) return { none: true };
+  if (!r.data) return null;
+  if (!Array.isArray(r.data.children)) return { none: true };   // a cup: ESPN has no table for it
+  const groups = r.data.children.map(ch => {
+    const st = ch.standings || {};
+    const rows = (st.entries || []).map(en => {
+      const m = {}; (en.stats || []).forEach(x => { m[x.name] = x.value; });
+      const t = en.team || {};
+      return [String(t.id || ''), t.shortDisplayName || t.displayName || '?', m.rank || 0, m.gamesPlayed || 0, m.wins || 0, m.ties || 0, m.losses || 0, m.pointDifferential || 0, m.points || 0, (en.note && en.note.description) || ''];
+    }).sort((a, b) => a[2] - b[2]);
+    return { name: ch.name || '', rows };
+  }).filter(g => g.rows.length);
+  if (!groups.length) return { none: true };
+  const first = r.data.children[0].standings || {};
+  return { none: false, name: r.data.name || '', season: first.seasonDisplayName || '', groups };
+}
+function tableSlugs() {
+  const out = new Set(), lim = Date.now() - 120 * DAY_MS;
+  for (const f of favs) { const c = formCache[f.id]; if (!c) continue; for (const [sl, v] of Object.entries(c.cs || {})) if (new Date(v.d).getTime() >= lim) out.add(sl); }
+  return [...out];
+}
+let extrasBusy = false;
+async function refreshExtras(force) {
+  if (extrasBusy || !favs.length) { if (!favs.length) { formCache = {}; tableCache = {}; store.set('form', formCache); store.set('tables', tableCache); renderTabs(); } return; }
+  extrasBusy = true;
+  try {
+    const ttl = force ? 20 * 60000 : 6 * 3600000, now = Date.now();
+    const need = favs.filter(f => { const c = formCache[f.id]; return !c || now - c.t >= ttl; });
+    const res = await pool(need, 4, fetchForm);
+    res.forEach((v, i) => { if (v) formCache[need[i].id] = Object.assign({ t: now }, v); });
+    for (const id of Object.keys(formCache)) if (!favs.some(f => String(f.id) === id)) delete formCache[id];
+    store.set('form', formCache);
+    const slugs = tableSlugs();
+    const needT = slugs.filter(sl => { const c = tableCache[sl]; return !c || now - c.t >= (c.none ? 7 * DAY_MS : ttl); });
+    const resT = await pool(needT, 3, fetchTable);
+    resT.forEach((v, i) => { if (v) tableCache[needT[i]] = Object.assign({ t: now }, v); });
+    for (const sl of Object.keys(tableCache)) if (!slugs.includes(sl)) delete tableCache[sl];
+    store.set('tables', tableCache);
+  } catch (e) { /* keep what we have */ }
+  extrasBusy = false;
+  renderTabs();
 }
 
 /* ---------- rendering ---------- */
@@ -213,26 +321,37 @@ function crest(t, cls) {
   const u = safeUrl(t.logo);
   return u ? `<img class="${cls}" src="${esc(u)}" alt="" loading="lazy">` : `<span class="${cls} ph">${esc((t.name || '?').slice(0, 1))}</span>`;
 }
+// "Both my teams": a match where I follow BOTH teams (for example Liverpool v Chelsea)
+const bothMine = (e, ids) => ids.has(e.home.id) && ids.has(e.away.id);
+function scoped(list) {
+  if (opts.scope !== 'both') return list;
+  const ids = favIds();
+  return list.filter(e => bothMine(e, ids));
+}
 function renderHero() {
-  const now = Date.now(), ids = favIds();
+  const now = Date.now(), ids = favIds(), evs = scoped(events);
   if (!favs.length && !comps.length) {
     $('hero').innerHTML = `<div class="empty"><h3>Welcome to Matchday Board</h3><p>Choose the football teams that you follow. It takes 3 steps:</p>
       <ol class="steps"><li>Tap the white button “Add teams”.</li><li>Type a team name, for example “Arsenal”.</li><li>Tap the team. Then tap “Done”.</li></ol>
       <div><button class="big-btn" id="heroAdd" type="button">Add teams</button></div></div>`;
     $('heroAdd').onclick = openDrawer; return;
   }
-  const live = events.find(e => e.state === 'in');
-  const next = live || events.find(e => e.state === 'pre' && new Date(e.date) > now - 3 * 3600000);
+  const live = evs.find(e => e.state === 'in');
+  const next = live || evs.find(e => e.state === 'pre' && new Date(e.date) > now - 3 * 3600000);
   if (!next) {
-    $('hero').innerHTML = `<div class="empty"><h3>No matches in the next ${esc(opts.days)} days</h3><p>Your teams have no match in this time. Tap “My teams” to add more teams, or to show more days.</p></div>`; return;
+    $('hero').innerHTML = opts.scope === 'both'
+      ? `<div class="empty"><h3>No match between two of your teams</h3><p>${favs.length < 2 ? 'You follow fewer than 2 teams. Add more teams, or ' : 'No match in the next ' + esc(opts.days) + ' days. '}Tap “All my matches” below to see every match of your teams.</p></div>`
+      : `<div class="empty"><h3>No matches in the next ${esc(opts.days)} days</h3><p>Your teams have no match in this time. Tap “My teams” to add more teams, or to show more days.</p></div>`;
+    return;
   }
   const d = new Date(next.date);
   const side = t => `<div class="side${ids.has(t.id) ? ' fav' : ''}">${crest(t, 'crest')}<div class="nm">${esc(t.name)}</div></div>`;
+  const bm = bothMine(next, ids) && favs.length > 1;
   const mid = next.state === 'in'
     ? `<div class="score">${esc(next.home.score || 0)}–${esc(next.away.score || 0)}</div><div class="clockmin">${esc(next.detail || next.clock)}</div>`
     : `<div class="kick">${esc(fmtTime(d))}</div><div class="kday">${esc(dayLabel(d))}</div><div class="count" id="countdown" data-t="${d.getTime()}">${esc(countdown(d - now))}</div>`;
   $('hero').innerHTML = `
-    <div class="hero-label">${next.state === 'in' ? '<span class="live-tag">LIVE</span>' : '<span>Next match</span>'}<span class="comp">${esc(next.comp)}</span></div>
+    <div class="hero-label">${next.state === 'in' ? '<span class="live-tag">LIVE</span>' : '<span>Next match</span>'}<span class="comp">${esc(next.comp)}</span>${bm ? '<span class="both-tag">★ Both my teams</span>' : ''}</div>
     <div class="match">${side(next.home)}<div class="mid">${mid}</div>${side(next.away)}</div>
     ${next.venue ? `<div class="venue">${esc(next.venue)}</div>` : ''}`;
 }
@@ -254,7 +373,8 @@ function renderRows(list, isResult) {
     const showScore = e.state !== 'pre';
     const t = e.state === 'in' ? `<div class="t live">LIVE ${esc(e.clock || '')}</div>`
       : isResult ? `<div class="t">${esc(e.detail || 'FT')}</div>` : `<div class="t">${esc(fmtTime(d))}</div>`;
-    return `<div class="row${isResult ? ' res' : ''}">${t}<div class="teams">${teamSpan(e.home, ids, showScore)}<span class="vs">${showScore ? '' : 'v'}</span>${teamSpan(e.away, ids, showScore)}</div><div class="meta">${esc(e.comp)}</div></div>`;
+    const bm = bothMine(e, ids);
+    return `<div class="row${isResult ? ' res' : ''}${bm ? ' both' : ''}">${t}<div class="teams">${teamSpan(e.home, ids, showScore)}<span class="vs">${showScore ? '' : 'v'}</span>${teamSpan(e.away, ids, showScore)}</div><div class="meta">${bm ? '<span class="both-tag">★ Both my teams</span> ' : ''}${esc(e.comp)}</div></div>`;
   }).join('')}</div>`).join('');
 }
 function renderFollowing() {
@@ -266,21 +386,162 @@ function renderFollowing() {
   $('following').innerHTML = `<span>Following:</span> <b>${names.join(' · ')}</b> <button class="link-btn" id="changeBtn" type="button">Add or remove</button>`;
   $('changeBtn').onclick = openDrawer;
 }
+let lastErr = null;
 function render(errMsg) {
-  renderHero(); renderFollowing();
+  if (errMsg !== undefined) lastErr = errMsg;
+  renderHero(); renderFollowing(); renderScope(); renderRemLine();
   const now = Date.now(), has = favs.length || comps.length;
-  const upcoming = events.filter(e => e.state !== 'post' && !(e.state === 'pre' && new Date(e.date) < now - 3 * 3600000));
-  const past = events.filter(e => e.state === 'post').reverse();
-  $('fixtures').innerHTML = !has ? '' : upcoming.length ? renderRows(upcoming, false) : `<p class="none">Nothing scheduled yet in this window.</p>`;
+  const upcoming = scoped(events.filter(e => e.state !== 'post' && !(e.state === 'pre' && new Date(e.date) < now - 3 * 3600000)));
+  const past = scoped(events.filter(e => e.state === 'post')).reverse();
+  const none = opts.scope === 'both' ? 'No match between two of your teams in this window.' : 'Nothing scheduled yet in this window.';
+  $('fixtures').innerHTML = !has ? '' : upcoming.length ? renderRows(upcoming, false) : `<p class="none">${none}</p>`;
   $('results').innerHTML = past.length ? renderRows(past, true) : `<p class="none">No results in the last ${RESULTS_DAYS} days.</p>`;
   $('resultsBox').hidden = !has;
-  const st = $('status');
-  st.classList.toggle('err', !!errMsg);
-  st.textContent = errMsg || (lastOk ? `Updated ${fmtTime(new Date(lastOk))} · ${TZ}` : '');
+  const st = $('status'), old = lastOk && now - lastOk > 3 * 3600000;
+  st.classList.toggle('err', !!lastErr || !!old);
+  st.textContent = lastErr || (lastOk ? `Updated ${dayLabel(new Date(lastOk))} ${fmtTime(new Date(lastOk))}${old ? ' — tap Refresh for new scores' : ''}` : 'Not updated yet — tap Refresh');
+}
+function renderScope() {
+  const show = favs.length > 0;
+  $('scopeBox').hidden = !show;
+  $('scopeAll').classList.toggle('on', opts.scope !== 'both');
+  $('scopeBoth').classList.toggle('on', opts.scope === 'both');
+  $('scopeNote').textContent = opts.scope === 'both'
+    ? (favs.length < 2 ? 'You follow fewer than 2 teams. Add more teams to see matches between them.' : 'Only matches where you follow both teams.')
+    : (favs.length > 1 && events.some(e => bothMine(e, favIds())) ? '★ marks a match between two of your teams.' : '');
 }
 function tickCountdown() {
   const c = document.getElementById('countdown');
   if (c) c.textContent = countdown(Number(c.dataset.t) - Date.now());
+}
+
+/* ---------- tabs: Matches | Tables | Recent form ---------- */
+const ord = n => { n = Number(n); const v = n % 100; return n + (['th', 'st', 'nd', 'rd'][(v - 20) % 10] || ['th', 'st', 'nd', 'rd'][v] || 'th'); };
+const signed = n => (Number(n) > 0 ? '+' : '') + n;
+function shortDate(d) { return new Date(d).toLocaleDateString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short' }); }
+function setTab(name) {
+  opts.tab = ['matches', 'tables', 'form'].includes(name) ? name : 'matches'; store.set('opts', opts);
+  for (const t of ['matches', 'tables', 'form']) {
+    $('tab-' + t).hidden = opts.tab !== t;
+    const b = document.querySelector(`#tabs [data-tab="${t}"]`); b.classList.toggle('on', opts.tab === t); b.setAttribute('aria-selected', opts.tab === t);
+  }
+  renderTabs();
+}
+function tableHtml(g, mine) {
+  return `<table class="tbl"><thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>${g.rows.map(r =>
+    `<tr class="${mine.has(r[0]) ? 'me' : ''}"><td>${esc(r[2])}</td><td class="l">${esc(r[1])}${r[9] ? `<small>${esc(r[9])}</small>` : ''}</td><td>${r[3]}</td><td>${r[4]}</td><td>${r[5]}</td><td>${r[6]}</td><td>${signed(r[7])}</td><td><b>${r[8]}</b></td></tr>`).join('')}</tbody></table>`;
+}
+function renderTables() {
+  const box = $('tablesBox');
+  if (!favs.length) { box.innerHTML = '<p class="none">Add a team first. Then its league and cup tables appear here.</p>'; return; }
+  const slugs = tableSlugs();
+  if (!slugs.length) { box.innerHTML = `<p class="none">${extrasBusy || !Object.keys(formCache).length ? 'Loading tables… Tap Refresh if this stays empty.' : 'No current competitions found for your teams.'}</p>`; return; }
+  const kind = sl => { const l = TEAMS && TEAMS.leagues.find(x => x.slug === sl); return l ? ({ league: 0, continental: 1, cup: 2, international: 3 }[l.kind] ?? 4) : 5; };
+  slugs.sort((a, b) => kind(a) - kind(b));
+  const mine = favIds();
+  box.innerHTML = slugs.map(sl => {
+    const tb = tableCache[sl];
+    const here = favs.map(f => ({ f, cs: (formCache[f.id] || {}).cs && formCache[f.id].cs[sl] })).filter(x => x.cs);
+    if (!here.length) return '';
+    const name = here[0].cs.name || (tb && tb.name) || sl, season = here[0].cs.sn || '';
+    const groups = tb && !tb.none ? tb.groups.filter(g => g.rows.some(r => mine.has(r[0]))) : [];
+    const lines = here.map(({ f, cs }) => {
+      let part = '';
+      for (const g of groups) { const r = g.rows.find(x => x[0] === String(f.id)); if (r) { part = `<b>${ord(r[2])}</b> · ${r[8]} pts · P${r[3]} W${r[4]} D${r[5]} L${r[6]} · GD ${signed(r[7])}${r[9] ? ` <span class="zone">${esc(r[9])}</span>` : ''}`; break; } }
+      const named = cs.st && cs.st !== cs.sn && !/^\d{4}/.test(cs.st);   // league seasons are named like "2026-27 Ligue 1": that is not a stage
+      const stage = named ? `${part ? 'Latest stage: ' : ''}<b>${esc(cs.st)}</b> · ${cs.res === 'W' ? 'won' : cs.res === 'L' ? 'lost' : 'drew'} ${esc(cs.sc)}${cs.pen ? ` (pens ${esc(cs.pen)})` : ''}` : (part ? '' : `Last match: ${cs.res === 'W' ? 'won' : cs.res === 'L' ? 'lost' : 'drew'} ${esc(cs.sc)}`);
+      return `<div class="tline"><span class="tn">${esc(f.name)}</span>${[part, stage].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</div>`;
+    }).join('');
+    const full = groups.length ? `<details class="full"><summary>Show full table</summary>${groups.map(g => `${groups.length > 1 || (g.name && g.name !== name) ? `<div class="gname">${esc(g.name)}</div>` : ''}${tableHtml(g, mine)}`).join('')}</details>` : '';
+    return `<article class="tcard"><h3>${esc(name)} <small>${esc(season)}</small></h3>${lines}${full}</article>`;
+  }).join('') + `<p class="fine">Tables show the competition as ESPN has it now. Stage = the latest round your team played.</p>`;
+}
+function renderForm() {
+  const box = $('formBox');
+  if (!favs.length) { box.innerHTML = '<p class="none">Add a team first. Then its last 5 matches appear here.</p>'; return; }
+  box.innerHTML = `<p class="fine2">Last 5 finished matches in all competitions. The newest match is on the left. W = won, D = drew, L = lost.</p>` + favs.map(f => {
+    const c = formCache[f.id];
+    if (!c) return `<article class="fcard"><h3>${esc(f.name)}</h3><p class="none">${extrasBusy ? 'Loading…' : 'No data yet. Tap Refresh.'}</p></article>`;
+    const rows = c.last.slice(0, 5).map(m => {
+      const me = m.c.find(x => x[0] === String(f.id)) || m.c[0], ot = m.c.find(x => x !== me);
+      const res = me[4] ? 'W' : ot[4] ? 'L' : 'D';
+      return { m, me, ot, res };
+    });
+    const pills = rows.map(r => `<span class="pill-r r${r.res}">${r.res}</span>`).join('');
+    const list = rows.map(({ m, me, ot, res }) => {
+      const nm = x => `<span class="${x === me ? 'mine' : ''}">${esc(x[1])}</span>`;
+      const pen = me[5] != null ? ` <small>(pens ${me[5]}–${ot[5]})</small>` : '';
+      return `<div class="frow"><span class="fd">${esc(shortDate(m.d))}</span><span class="fm">${nm(m.c[0])} <b class="fs">${m.c[0][2] ?? ''}–${m.c[1][2] ?? ''}</b> ${nm(m.c[1])}${pen}<small>${esc(m.lg)}${m.st && m.st !== m.sn ? ' · ' + esc(m.st) : ''}</small></span><span class="pill-r r${res}">${res}</span></div>`;
+    }).join('');
+    return `<article class="fcard"><div class="fhead">${crest(f, 'fcrest')}<h3>${esc(f.name)}</h3><span class="pills">${pills}</span></div>${list || '<p class="none">No finished matches found.</p>'}</article>`;
+  }).join('');
+}
+function renderTabs() {
+  if (opts.tab === 'tables') renderTables();
+  else if (opts.tab === 'form') renderForm();
+}
+
+/* ---------- reminders (sound + message before a match) ---------- */
+let ac = null;
+function audioUnlock() {
+  try {
+    if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (C) ac = new C(); }
+    if (ac && ac.state !== 'running') ac.resume();
+  } catch (e) {}
+}
+function chime() {
+  audioUnlock();
+  if (!ac) return false;
+  const t0 = ac.currentTime + 0.05;
+  [[880, 0], [1175, .3], [1568, .6], [880, 1.3], [1175, 1.6], [1568, 1.9]].forEach(([f, dt]) => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.6, t0 + dt + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.6);
+    o.connect(g); g.connect(ac.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.65);
+  });
+  return true;
+}
+const remLabel = m => m === 0 ? 'at kick-off' : m >= 60 ? `${m / 60} hour${m > 60 ? 's' : ''} before` : `${m} min before`;
+function renderRemLine() {
+  const el = $('remLine'); if (!el) return;
+  const m = (opts.rem || []).slice().sort((a, b) => b - a);
+  if (!m.length || !favs.length) { el.hidden = true; return; }
+  const ready = ac && ac.state === 'running';
+  el.hidden = false;
+  el.innerHTML = `<span>🔔 Reminders: <b>${m.map(remLabel).join(', ')}</b></span> ` +
+    (ready ? '<span class="ok">Sound is on.</span>' : '<button class="link-btn" id="remEnable" type="button">Tap here to switch the sound on</button>');
+  const b = $('remEnable'); if (b) b.onclick = () => { chime(); renderRemLine(); };
+}
+function showAlert(lines) {
+  $('alertText').innerHTML = lines.map(l => `<div>${esc(l)}</div>`).join('');
+  $('alertBox').hidden = false;
+}
+function checkReminders() {
+  const mins = opts.rem || [];
+  if (!mins.length || !favs.length) return;
+  const now = Date.now(), lines = [];
+  for (const e of scoped(events)) {
+    if (e.state !== 'pre') continue;
+    const t = new Date(e.date).getTime();
+    for (const m of mins) {
+      const at = t - m * 60000, key = e.id + '@' + m;
+      if (now >= at && now < at + 3 * 60000 && !fired[key]) {      // only ring if it is not more than 3 minutes late
+        fired[key] = now;
+        lines.push(`${e.home.name} v ${e.away.name} — ${m === 0 ? 'kick-off now' : 'starts in ' + m + ' min'}${e.comp ? ' (' + e.comp + ')' : ''}`);
+      }
+    }
+  }
+  if (!lines.length) return;
+  for (const k of Object.keys(fired)) if (now - fired[k] > 3 * DAY_MS) delete fired[k];
+  store.set('fired', fired);
+  chime(); showAlert(lines);
+}
+
+/* ---------- jump buttons ---------- */
+function updateJump() {
+  const y = window.scrollY, max = document.documentElement.scrollHeight - window.innerHeight;
+  $('jumpTop').hidden = y < 300;
+  $('jumpBottom').hidden = max < 400 || y > max - 150;
 }
 
 /* ---------- settings drawer: pick teams and competitions ---------- */
@@ -364,6 +625,8 @@ function fillLeagueSelect() {
 let dirty = false;
 async function openDrawer() {
   $('optDays').value = String(opts.days); $('optClock').value = opts.clock; $('optNight').checked = !!opts.night;
+  $('optTheme').value = opts.theme; $('optAuto').value = opts.auto;
+  document.querySelectorAll('#remBox input').forEach(i => { i.checked = (opts.rem || []).includes(Number(i.value)); });
   renderMyTeams();
   $('drawer').hidden = false;
   const ok = await loadTeams();
@@ -407,10 +670,32 @@ $('myComps').addEventListener('click', e => {
 $('optDays').addEventListener('change', e => { opts.days = Number(e.target.value); store.set('opts', opts); dirty = true; });
 $('optClock').addEventListener('change', e => { opts.clock = e.target.value; store.set('opts', opts); tickClock(); });
 $('optNight').addEventListener('change', e => { opts.night = e.target.checked; store.set('opts', opts); tickClock(); });
+$('optTheme').addEventListener('change', e => { opts.theme = e.target.value; store.set('opts', opts); tickClock(); });
+$('optAuto').addEventListener('change', e => { opts.auto = e.target.value; store.set('opts', opts); scheduleLive(); scheduleAuto(); });
+$('remBox').addEventListener('change', () => {
+  opts.rem = [...document.querySelectorAll('#remBox input')].filter(i => i.checked).map(i => Number(i.value));
+  store.set('opts', opts); audioUnlock(); renderRemLine();
+});
+$('remTest').addEventListener('click', () => {
+  const ok = chime();
+  $('remTestMsg').textContent = ok ? 'You should hear a chime now. If you hear nothing: turn up the iPad volume, and switch off silent mode.' : 'This browser cannot play sound.';
+  setTimeout(renderRemLine, 300);
+});
+$('alertOk').addEventListener('click', () => { $('alertBox').hidden = true; });
+$('themeBtn').addEventListener('click', () => { opts.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; store.set('opts', opts); tickClock(); });
+$('scopeAll').addEventListener('click', () => { opts.scope = 'all'; store.set('opts', opts); render(); });
+$('scopeBoth').addEventListener('click', () => { opts.scope = 'both'; store.set('opts', opts); render(); });
+document.querySelectorAll('#tabs [data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+$('jumpTop').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+$('jumpBottom').addEventListener('click', () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }));
+window.addEventListener('scroll', updateJump, { passive: true });
+window.addEventListener('resize', updateJump);
+// the first touch on the screen switches the sound on (iPadOS needs a touch before it plays sound)
+document.addEventListener('pointerdown', () => { if (!ac || ac.state !== 'running') { audioUnlock(); setTimeout(renderRemLine, 400); } }, true);
 $('settingsBtn').addEventListener('click', openDrawer);
 $('closeDrawer').addEventListener('click', closeDrawer);
 $('drawer').addEventListener('click', e => { if (e.target === $('drawer')) closeDrawer(); });
-$('refreshBtn').addEventListener('click', () => { keepAwake(); refresh(); });
+$('refreshBtn').addEventListener('click', () => { keepAwake(); refresh(false, true); });
 $('awakeBtn').addEventListener('click', keepAwake);
 $('splash').addEventListener('click', () => { $('splash').hidden = true; keepAwake(); });
 // tapping anywhere re-asserts keep-awake (cheap and harmless)
@@ -421,14 +706,24 @@ tickClock(); showAwake(); render();
 // try keep-awake straight away; if iPadOS allows it, skip the start screen
 if ('wakeLock' in navigator) navigator.wakeLock.request('screen').then(l => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; showAwake(); }); $('splash').hidden = true; showAwake(); }).catch(() => {});
 setInterval(() => { tickClock(); tickCountdown(); }, 1000);
-setInterval(() => { if (!refreshing) refresh(); }, FULL_REFRESH_MS);
+// No automatic refresh by default (saves battery). The "Update" option in My teams can turn it on.
+let autoTimer = null;
+function scheduleAuto() {
+  clearInterval(autoTimer);
+  if (opts.auto === '3h') autoTimer = setInterval(() => { if (!refreshing) refresh(); }, AUTO_MS);
+}
 // every 15 minutes nudge the layout a couple of pixels (protects OLED screens)
 let shift = 0;
 setInterval(() => { shift = (shift + 1) % 4; $('app').style.transform = `translate(${[0, 2, 0, -2][shift]}px, ${[0, 0, 2, 0][shift]}px)`; }, 15 * 60000);
 // re-render once a minute so "Today/Tomorrow" and finished matches roll over
 setInterval(() => { if ($('drawer').hidden) render(); }, 60000);
-refresh();
-loadTeams();   // keep the team list ready (also saved for offline use)
+scheduleAuto();
+// at start: load data only if there is none yet, or if you chose automatic updates and the data is old
+if ((favs.length || comps.length) && (!lastOk || (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS))) refresh();
+else { scheduleLive(); if (favs.some(f => !formCache[f.id])) refreshExtras(false); }
+setTab(opts.tab);
+updateJump();
+loadTeams().then(() => renderTabs());   // keep the team list ready (also saved for offline use)
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

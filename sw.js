@@ -1,6 +1,6 @@
 // Offline support: keeps the app itself available without internet.
 // Match data is saved separately by the app, so the last fixtures still show offline.
-const VERSION = 'matchday-v2';
+const VERSION = 'matchday-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'teams.json', 'manifest.webmanifest', 'keepawake.mp4',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
