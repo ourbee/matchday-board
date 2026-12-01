@@ -83,20 +83,24 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
 
       <div id="tab-matches">
         <div id="hero" class="hero"></div>
-        <div id="following" class="following"></div>
-        <div id="remLine" class="following" hidden></div>
-        <div id="scopeBox" class="scope" hidden>
-          <div class="seg" role="group" aria-label="Which matches to show">
-            <button id="scopeAll" type="button" class="on">All my matches</button>
-            <button id="scopeBoth" type="button">Only matches between my teams</button>
-          </div>
-          <span id="scopeNote" class="fine2"></span>
-        </div>
         <div class="list-head"><h2>Coming up</h2></div>
         <div id="fixtures" class="fixtures"></div>
-        <details id="resultsBox" class="results">
-          <summary>Recent results</summary>
-          <div id="results"></div>
+        <details id="fbMore" class="fold">
+          <summary>More: other matches, results, my teams and options</summary>
+          <div id="following" class="following"></div>
+          <div id="remLine" class="following" hidden></div>
+          <div id="scopeBox" class="scope" hidden>
+            <div class="seg" role="group" aria-label="Which matches to show">
+              <button id="scopeAll" type="button" class="on">All my matches</button>
+              <button id="scopeBoth" type="button">Only matches between my teams</button>
+            </div>
+            <span id="scopeNote" class="fine2"></span>
+          </div>
+          <div id="fixturesMore" class="fixtures"></div>
+          <details id="resultsBox" class="results">
+            <summary>Recent results</summary>
+            <div id="results"></div>
+          </details>
         </details>
       </div>
 
