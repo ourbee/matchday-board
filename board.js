@@ -57,12 +57,19 @@ applyOrder();
    The board is a grid: portrait 2 columns x 3 rows, landscape 3 columns x 2 rows.
    Each panel is 1..columns wide and 1..rows high. Drag the corner handle ◢ to change it. Sizes are saved. */
 const DEF_SIZE = { weather: [1, 2] };
-let sizes = get('sizes') || {};
+const UNITS = 12;   // release 13: rows are 12 small steps, so a panel can be a little taller or shorter
+let sizes = get('sizes2');
+if (!sizes) {   // convert the release 11 sizes (3 rows portrait, 2 rows landscape) to 12 steps
+  const old = get('sizes') || {}; sizes = {};
+  Object.keys(old).forEach(k => { sizes[k] = {}; Object.entries(old[k]).forEach(([id, v]) => { sizes[k][id] = [v[0], v[1] * (k === 'L' ? 6 : 4)]; }); });
+  set('sizes2', sizes);
+}
 const fitMode = () => innerWidth >= 600;
 const gridCols = () => innerWidth > innerHeight && innerWidth >= 1000 ? 3 : 2;
-const gridRows = () => gridCols() === 3 ? 2 : 3;
+const gridRows = () => UNITS;
+const perOld = () => gridCols() === 3 ? 6 : 4;
 const sizeKey = () => gridCols() === 3 ? 'L' : 'P';
-function sizeOf(id) { const s = (sizes[sizeKey()] || {})[id] || DEF_SIZE[id] || [1, 1]; return [Math.min(s[0], gridCols()), Math.min(s[1], gridRows())]; }
+function sizeOf(id) { const d = DEF_SIZE[id] || [1, 1], s = (sizes[sizeKey()] || {})[id] || [d[0], d[1] * perOld()]; return [Math.min(s[0], gridCols()), Math.min(s[1], gridRows())]; }
 function layout() {
   const fit = fitMode();
   document.body.classList.toggle('fit', fit);
@@ -74,7 +81,7 @@ function layout() {
   if (!fit) { board.style.gridAutoRows = ''; board.style.gridTemplateColumns = ''; return; }
   const gap = parseFloat(getComputedStyle(board).rowGap) || 10, rows = gridRows();
   board.style.gridTemplateColumns = `repeat(${gridCols()}, minmax(0, 1fr))`;
-  board.style.gridAutoRows = `${Math.max(120, (board.clientHeight - gap * (rows - 1)) / rows)}px`;
+  board.style.gridAutoRows = `${Math.max(20, (board.clientHeight - gap * (rows - 1)) / rows)}px`;
 }
 addEventListener('resize', layout);
 addEventListener('orientationchange', () => setTimeout(layout, 300));
@@ -95,7 +102,7 @@ board.addEventListener('pointermove', e => {
 });
 function endResize() {
   if (!rz) return;
-  const k = sizeKey(); sizes[k] = sizes[k] || {}; sizes[k][rz.w.dataset.panel] = [rz.c, rz.r]; set('sizes', sizes);
+  const k = sizeKey(); sizes[k] = sizes[k] || {}; sizes[k][rz.w.dataset.panel] = [rz.c, rz.r]; set('sizes2', sizes);
   rz.w.classList.remove('resizing'); rz = null; layout();
 }
 board.addEventListener('pointerup', endResize);
@@ -165,7 +172,7 @@ function renderLeaves() {
   const elRows = rows.filter(r => r.type === 'EL');
   for (let y = 2019; `${y}-09-27` <= todayStr(); y++) {
     const st = `${y}-09-27`, en = `${y + 1}-09-27`;
-    if (bal ? st > from : true) elLeft = Math.min(300, elLeft + (y < 2026 ? 15 : 30));
+    if (bal ? st > from : true) elLeft = Math.min(300, elLeft + (y < 2025 ? 15 : 30));
     elLeft -= elRows.filter(r => String(r.date) >= st && String(r.date) < en && (!bal || String(r.date) > from)).reduce((t, r) => t + num(r.days), 0);
   }
   if (!form.date) form.date = todayStr();
@@ -177,7 +184,7 @@ function renderLeaves() {
       <div style="--lc:${COLOURS.COMP_USED}"><span>Comp off</span><b>${fmtDays(comp)}</b></div>
     </div>
     <details class="fold" id="lvMore"${lvOpen ? ' open' : ''}><summary><span class="f-more">More</span><span class="f-less">Less</span></summary>
-    <p class="lv-note">Service year: ${nice(sy)} to ${nice(syEnd)}. EL taken this year: ${fmtDays(elTaken)}. EL: 15 a year until Sep 2026, then 30; unused EL carries over (limit 300). To match the office record, add “EL balance (office figure)”.</p>
+    <p class="lv-note">Service year: ${nice(sy)} to ${nice(syEnd)}. EL taken this year: ${fmtDays(elTaken)}. EL: 15 a year until Sep 2025, then 30; unused EL carries over (limit 300). To match the office record, add “EL balance (office figure)”.</p>
     <h3 class="sec-h">Add a leave</h3>
     <form id="lvForm" class="lv-form">
       <label>Date<input id="lvDate" type="date" value="${esc(form.date)}" required></label>
@@ -248,7 +255,8 @@ function slotTime(label) {   // "1:30–2:15" -> "13:30"
 function dayBlock(ymd, title) {
   const tt = data && data.timetable, hol = (data && Array.isArray(data.holidays) ? data.holidays : []).filter(h => h.date === ymd);
   const list = (tt && tt.days && tt.days[DAYS[dow(ymd)]]) || [];
-  const head = `<div class="cl-day"><b>${esc(title)}</b> <span>${nice(ymd)}</span></div>`;
+  const n = hol.length ? 0 : list.length;
+  const head = `<div class="cl-day"><b>${esc(title)}</b> <span>${nice(ymd)}</span>${n ? ` <span class="cl-n">· ${n} class${n === 1 ? '' : 'es'}</span>` : ''}</div>`;
   if (hol.length) return head + `<p class="cl-hol">Holiday: ${esc(hol.map(h => h.title).join(', '))}</p>`;
   if (!list.length && dow(ymd) === 1) {   // Monday is the P-Day: no classes
     const ev = eventsOn(ymd);
