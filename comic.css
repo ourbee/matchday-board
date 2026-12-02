@@ -215,3 +215,14 @@ body.fit .widget{display:flex;flex-direction:column}
 body.fit .widget>.cap{align-self:flex-start;flex:none}
 body.fit .widget>*{flex:none}
 .rs{position:sticky;float:none;bottom:0;align-self:flex-end;margin:auto -10px -12px 0;flex:none}
+/* release 12 */
+.status:empty{display:none}
+.hw-f{font-size:.5em;vertical-align:super;margin-left:2px;font-weight:700}
+.lv-sum span{font-size:18px}
+.lv-sum b{margin:2px 0 0}
+.widget-football .row,.widget-football .fx{padding-top:4px;padding-bottom:4px}
+.widget-football .list-head{margin-top:4px}
+.widget-football .fold{margin-top:4px;border-top-width:2px}
+.widget-football .fold>summary,.widget-leaves .fold>summary,.widget-weather .fold>summary{min-height:36px;font-size:18px}
+.rs{width:48px;height:48px;font-size:26px;color:var(--ink)}
+@media (max-width:760px){.hw-place{display:none}}

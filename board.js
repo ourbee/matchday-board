@@ -58,7 +58,7 @@ applyOrder();
    Each panel is 1..columns wide and 1..rows high. Drag the corner handle ◢ to change it. Sizes are saved. */
 const DEF_SIZE = { weather: [1, 2] };
 let sizes = get('sizes') || {};
-const fitMode = () => innerWidth >= 700;
+const fitMode = () => innerWidth >= 600;
 const gridCols = () => innerWidth > innerHeight && innerWidth >= 1000 ? 3 : 2;
 const gridRows = () => gridCols() === 3 ? 2 : 3;
 const sizeKey = () => gridCols() === 3 ? 'L' : 'P';
@@ -128,8 +128,8 @@ async function reload() {
 }
 
 /* ---------- 3. Leaves panel: EL, CL, comp offs. Half days allowed. ---------- */
-const TYPES = { EL: 'EL', CL: 'CL', COMP_USED: 'Comp off taken', COMP_EARNED: 'Comp off earned' };
-const COLOURS = { EL: '#cfe0fb', CL: '#ffd9b0', COMP_USED: '#b8e0b0', COMP_EARNED: '#e6f5c8' };
+const TYPES = { EL: 'EL', CL: 'CL', COMP_USED: 'Comp off taken', COMP_EARNED: 'Comp off earned', EL_BAL: 'EL balance (office figure)' };
+const COLOURS = { EL: '#cfe0fb', CL: '#ffd9b0', COMP_USED: '#b8e0b0', COMP_EARNED: '#e6f5c8', EL_BAL: '#e3e3f7' };
 const todayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());   // YYYY-MM-DD
 function serviceYearStart(d) {   // the service year starts on 27 September
   const y = Number(d.slice(0, 4)), start = `${y}-09-27`;
@@ -158,21 +158,31 @@ function renderLeaves() {
   const clTaken = sum(inYear, 'CL'), elTaken = sum(inYear, 'EL');
   const comp = sum(rows, 'COMP_EARNED') - sum(rows, 'COMP_USED');
   const syEnd = `${Number(sy.slice(0, 4)) + 1}-09-26`;
+  // EL left: 15 a year (service years that start before 27 Sep 2026), 30 a year after; credited on 27 Sep; unused EL carries over; upper limit 300.
+  // An "EL balance (office figure)" row sets the balance on its date; later credits and later EL are counted from there.
+  const bal = rows.filter(r => r.type === 'EL_BAL').sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  let elLeft = bal ? num(bal.days) : 0, from = bal ? String(bal.date) : '2019-09-27';
+  const elRows = rows.filter(r => r.type === 'EL');
+  for (let y = 2019; `${y}-09-27` <= todayStr(); y++) {
+    const st = `${y}-09-27`, en = `${y + 1}-09-27`;
+    if (bal ? st > from : true) elLeft = Math.min(300, elLeft + (y < 2026 ? 15 : 30));
+    elLeft -= elRows.filter(r => String(r.date) >= st && String(r.date) < en && (!bal || String(r.date) > from)).reduce((t, r) => t + num(r.days), 0);
+  }
   if (!form.date) form.date = todayStr();
   box.innerHTML = `
     ${state === 'err' ? `<p class="lv-err">${esc(errMsg)}</p>` : ''}
     <div class="lv-sum">
-      <div style="--lc:${COLOURS.CL}"><span>CL left</span><b>${fmtDays(14 - clTaken)}</b><small>of 14 · taken ${fmtDays(clTaken)}</small></div>
-      <div style="--lc:${COLOURS.EL}"><span>EL taken</span><b>${fmtDays(elTaken)}</b><small>this service year</small></div>
-      <div style="--lc:${COLOURS.COMP_USED}"><span>Comp off</span><b>${fmtDays(comp)}</b><small>left to use</small></div>
+      <div style="--lc:${COLOURS.CL}"><span>CL left</span><b>${fmtDays(14 - clTaken)}</b></div>
+      <div style="--lc:${COLOURS.EL}"><span>EL left</span><b>${fmtDays(elLeft)}</b></div>
+      <div style="--lc:${COLOURS.COMP_USED}"><span>Comp off</span><b>${fmtDays(comp)}</b></div>
     </div>
-    <details class="fold" id="lvMore"${lvOpen ? ' open' : ''}><summary><span class="f-more">Add or see leaves</span><span class="f-less">Close</span></summary>
-    <p class="lv-note">Service year: ${nice(sy)} to ${nice(syEnd)}. The EL balance comes in a later step (leave rules).</p>
+    <details class="fold" id="lvMore"${lvOpen ? ' open' : ''}><summary><span class="f-more">More</span><span class="f-less">Less</span></summary>
+    <p class="lv-note">Service year: ${nice(sy)} to ${nice(syEnd)}. EL taken this year: ${fmtDays(elTaken)}. EL: 15 a year until Sep 2026, then 30; unused EL carries over (limit 300). To match the office record, add “EL balance (office figure)”.</p>
     <h3 class="sec-h">Add a leave</h3>
     <form id="lvForm" class="lv-form">
       <label>Date<input id="lvDate" type="date" value="${esc(form.date)}" required></label>
       <label>Type<select id="lvType">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${form.type === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label>Days<select id="lvDays">${['0.5', '1', '1.5', '2', '2.5', '3', '4', '5', '6', '7', '10', '15'].map(v => `<option${form.days === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Days<input id="lvDays" type="number" inputmode="decimal" min="0" max="300" step="0.5" value="${esc(form.days)}" required></label>
       <label>Note (optional)<input id="lvNotes" type="text" value="${esc(form.notes)}" maxlength="80"></label>
       <button class="text-btn wide" type="submit"${state === 'saving' ? ' disabled' : ''}>${state === 'saving' ? 'Saving…' : 'Save'}</button>
     </form>
@@ -318,7 +328,7 @@ function renderClasses() {
   const clView = clViewNow();
   const body = clView === 'today' ? dayBlock(today, 'Today (' + wd(today) + ')') : dayBlock(addDays(today, 1), 'Tomorrow (' + wd(addDays(today, 1)) + ')');
   box.innerHTML = `<div class="seg cl-seg">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-    ${body}${nextHoliday()}<p class="lv-note">From the tab “${esc(tt.tab)}”.</p>`;
+    ${body}${nextHoliday()}`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clManual = { v: b.dataset.clv, p: period() }; set('clManual', clManual); renderClasses(); } });
 
@@ -335,16 +345,16 @@ async function headerWx() {
   const pl = (get('places') || [])[0] || { name: 'Kolkata', lat: 22.5626, lon: 88.363 };
   try {
     const [w, a] = await Promise.all([
-      fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pl.lat}&longitude=${pl.lon}&current=temperature_2m,relative_humidity_2m&timezone=auto`).then(r => r.json()),
+      fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pl.lat}&longitude=${pl.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m&timezone=auto`).then(r => r.json()),
       fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${pl.lat}&longitude=${pl.lon}&current=us_aqi&timezone=auto`).then(r => r.json())]);
-    const v = { name: pl.name, t: w.current.temperature_2m, h: w.current.relative_humidity_2m, aqi: a.current.us_aqi, at: Date.now() };
+    const v = { name: pl.name, t: w.current.temperature_2m, f: w.current.apparent_temperature, h: w.current.relative_humidity_2m, aqi: a.current.us_aqi, at: Date.now() };
     set('hdrwx', v); drawHeaderWx(v);
   } catch (e) { drawHeaderWx(get('hdrwx')); }
 }
 function drawHeaderWx(v) {
   const box = $('hdrWx'); if (!box || !v) return;
   const q = AQI.find(x => v.aqi <= x[0]) || AQI[0];
-  box.innerHTML = `<span class="hw-place">${esc(v.name)}</span><span class="hw-t">${Math.round(v.t)}°</span>
+  box.innerHTML = `<span class="hw-place">${esc(v.name)}</span><span class="hw-t">${Math.round(v.t)}°${v.f != null ? `<sup class="hw-f" title="Feels like">(${Math.round(v.f)}°)</sup>` : ''}</span>
     <span class="hw-h">💧${Math.round(v.h)}%</span><span class="hw-aqi" style="--aq:${q[2]}" title="${q[1]}">AQI ${Math.round(v.aqi)}</span>`;
 }
 const HW_MS = 3 * 60 * 60000 - 5 * 60000;   // header weather: every 3 hours

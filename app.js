@@ -412,7 +412,7 @@ function render(errMsg) {
   $('resultsBox').hidden = !has;
   const st = $('status'), old = lastOk && now - lastOk > 3 * 3600000;
   st.classList.toggle('err', !!lastErr || !!old);
-  st.textContent = lastErr || (lastOk ? `Updated ${dayLabel(new Date(lastOk))} ${fmtTime(new Date(lastOk))}${old ? ' — tap Refresh for new scores' : ''}` : 'Not updated yet — tap Refresh');
+  st.textContent = lastErr || (old ? 'The scores are old — tap Refresh' : lastOk ? '' : 'Not updated yet — tap Refresh');
 }
 function renderScope() {
   const show = favs.length > 0;
