@@ -134,6 +134,21 @@ async function reload() {
   renderLeaves(); renderClasses(); renderEvents(); renderFilms();
 }
 
+/* ---------- 2b. setup code (release 15). A Home Screen app on the iPad does NOT share storage with Safari.
+   "Copy my setup" makes one text code with the key and the settings; the other app pastes it. ---------- */
+const SETUP_KEYS = ['key', 'favs', 'comps', 'opts', 'order', 'places', 'sizes2', 'days'];
+let setupMsg = '';
+function makeSetup() {
+  const o = {}; SETUP_KEYS.forEach(k => { try { const v = localStorage.getItem('md_' + k); if (v != null) o[k] = v; } catch (e) {} });
+  return 'MDB1.' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+}
+function useSetup(code) {
+  const o = JSON.parse(decodeURIComponent(escape(atob(code.trim().replace(/^MDB1\./, '')))));
+  Object.keys(o).forEach(k => { if (SETUP_KEYS.includes(k)) localStorage.setItem('md_' + k, o[k]); });
+  ['data', 'lastOk', 'fired'].forEach(k => localStorage.removeItem('md_' + k));
+  location.reload();
+}
+
 /* ---------- 3. Leaves panel: EL, CL, comp offs. Half days allowed. ---------- */
 const TYPES = { EL: 'EL', CL: 'CL', COMP_USED: 'Comp off taken', COMP_EARNED: 'Comp off earned', EL_BAL: 'EL balance (office figure)' };
 const COLOURS = { EL: '#cfe0fb', CL: '#ffd9b0', COMP_USED: '#b8e0b0', COMP_EARNED: '#e6f5c8', EL_BAL: '#e3e3f7' };
@@ -155,7 +170,9 @@ function renderLeaves() {
     box.innerHTML = `${badKey ? '<p class="lv-err">The secret key is wrong. Type it again.</p>' : ''}<p class="intro">This panel reads your Google Sheet "Matchday Board Data". Type the secret key one time on this device.</p>
       <form id="keyForm" class="lv-form"><label class="wide">Secret key<input id="keyIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <button class="text-btn wide" type="submit">Save the key</button></form>
-      <p class="lv-note">The key stays only on this device. It is not in the app files.</p>`;
+      <p class="lv-note">The key stays only on this device. It is not in the app files.</p>
+      <form id="setupIn" class="lv-form"><label class="wide">Or paste a setup code (from “Copy my setup” on another device or in Safari)<input id="setupCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <button class="text-btn wide" type="submit">Use the setup code</button></form>`;
     return;
   }
   const rows = ((data && data.data && data.data.Leaves) || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -198,7 +215,8 @@ function renderLeaves() {
       <span>${fmtDays(num(r.days))} day${num(r.days) === 1 ? '' : 's'}${r.notes ? ' · ' + esc(r.notes) : ''}</span>
       <button type="button" data-del="${esc(r.id)}" class="${sureId === String(r.id) ? 'sure' : ''}">${sureId === String(r.id) ? 'Delete?' : '✕'}</button></div>`).join('') : '<p class="lv-note">No leave in this service year.</p>'}</div>
     <p class="lv-note">${state === 'loading' ? 'Loading…' : data && data.at ? 'Updated ' + new Date(data.at).toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }) : ''}
-      · <button type="button" class="link-btn" id="keyForget">Change the secret key</button></p></details>`;
+      · <button type="button" class="link-btn" id="keyForget">Change the secret key</button>
+      · <button type="button" class="link-btn" id="setupCopy">Copy my setup</button></p>${setupMsg ? `<p class="lv-note"><b>${esc(setupMsg)}</b></p>` : ''}</details>`;
 }
 
 document.addEventListener('submit', async e => {
@@ -207,6 +225,9 @@ document.addEventListener('submit', async e => {
     const k = $('keyIn').value.trim(); if (!k) return;
     try { localStorage.setItem('md_key', k); } catch (err) {}
     badKey = false; reload();
+  } else if (e.target.id === 'setupIn') {
+    e.preventDefault();
+    try { useSetup($('setupCode').value); } catch (err) { alert('This setup code is not correct. Copy it again.'); }
   } else if (e.target.id === 'lvForm') {
     e.preventDefault();
     form = { date: $('lvDate').value, type: $('lvType').value, days: $('lvDays').value, notes: $('lvNotes').value.trim() };
@@ -227,6 +248,12 @@ document.addEventListener('click', async e => {
     sureId = null;
     try { await call({ action: 'delete', tab: 'Leaves', id }); await reload(); }
     catch (err) { state = 'err'; errMsg = 'Could not delete. Check the internet connection.'; renderLeaves(); }
+  }
+  if (e.target.id === 'setupCopy') {
+    const code = makeSetup();
+    try { await navigator.clipboard.writeText(code); setupMsg = 'Copied. Open the other app, and paste the code in the Leaves panel. WARNING: the code holds your secret key. Do not send it to other persons.'; }
+    catch (err) { setupMsg = 'Could not copy. Select and copy this code: ' + code; }
+    renderLeaves();
   }
   if (e.target.id === 'keyForget') { try { localStorage.removeItem('md_key'); } catch (err) {} renderLeaves(); }
 });
