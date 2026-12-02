@@ -402,6 +402,7 @@ function render(errMsg) {
   const now = Date.now(), has = favs.length || comps.length;
   const upcoming = scoped(events.filter(e => e.state !== 'post' && !(e.state === 'pre' && new Date(e.date) < now - 3 * 3600000)));
   const past = scoped(events.filter(e => e.state === 'post')).reverse();
+  window.mdUpcoming = upcoming; document.dispatchEvent(new Event('md:football'));   // for the Today view (board.js)
   const none = opts.scope === 'both' ? 'No match between two of your teams in this window.' : 'Nothing scheduled yet in this window.';
   // first part: the matches of the next 3 days (at least 3 matches); the hero match is not repeated. The rest goes in the fold.
   // release 7: the next 3 matches only (the next match is a normal row); the rest goes in the fold

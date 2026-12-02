@@ -492,8 +492,53 @@ document.addEventListener('click', async e => {
   }
 });
 
+/* ---------- 9. Today view (release 19): all dated items of today and tomorrow, in time order. The header icon switches views. ---------- */
+let todayOn = get('view') === 'today';
+const ymdIST = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
+const hmIST = d => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+function itemsOn(ymd, isToday) {
+  const out = [];   // {t: 'HH:MM' or '' for all day, k: kind, x: text, s: small text}
+  const hol = (data && Array.isArray(data.holidays) ? data.holidays : []).filter(h => h.date === ymd);
+  hol.forEach(h => out.push({ t: '', k: 'Holiday', c: 'var(--c-sun)', x: h.title }));
+  const tt = data && data.timetable, cls = (tt && tt.days && tt.days[DAYS[dow(ymd)]]) || [];
+  if (!hol.length) cls.forEach(c => out.push({ t: slotTime(c.label), k: 'Class', c: '#f5a8c8', x: c.cls, s: c.room ? 'Room ' + c.room : '' }));
+  if (!hol.length && !cls.length && dow(ymd) === 1 && tt) out.push({ t: '', k: 'P-Day', c: '#f5a8c8', x: 'No classes' });
+  eventsOn(ymd).forEach(r => out.push({ t: hhmm(r.start), k: EV_TYPES[r.panel], c: EV_COL[r.panel], x: r.title, s: r.place }));
+  ((data && Array.isArray(data.calendar)) ? data.calendar : []).filter(ev => String(ev.start).slice(0, 10) === ymd)
+    .forEach(ev => out.push({ t: ev.allDay ? '' : hhmm(String(ev.start).slice(11)), k: 'Calendar', c: '#cfe0fb', x: ev.title, s: ev.place }));
+  ((data && data.data && data.data.Payments) || []).forEach(p => {
+    const d = nextDue(p); if (!d) return;
+    if (d === ymd || (isToday && d < ymd)) out.push({ t: '', k: 'Payment', c: '#7fd1c7', x: p.name + (p.amount !== '' && p.amount != null ? ' · ' + money(p.amount) : ''), s: d < ymd ? `${-daysTo(d)} days late` : 'Due' });
+  });
+  (window.mdUpcoming || []).filter(e => ymdIST(new Date(e.date)) === ymd)
+    .forEach(e => out.push({ t: hmIST(new Date(e.date)), k: 'Football', c: '#8fd18a', x: `${e.home.name} v ${e.away.name}`, s: e.comp }));
+  return out.sort((a, b) => (a.t || '').localeCompare(b.t || ''));
+}
+function renderToday() {
+  const v = $('todayView'), btn = $('todayBtn'); if (!v) return;
+  document.body.classList.toggle('today-on', todayOn);
+  v.hidden = !todayOn; board.hidden = todayOn;
+  if (btn) { btn.setAttribute('aria-pressed', todayOn); btn.title = todayOn ? 'Back to the dashboard' : 'Today view'; $('todayBtnTx').textContent = btn.title; }
+  if (!todayOn) return;
+  const t = todayStr(), tm = ymdIST(new Date(Date.now() + 86400000)), nowHM = hmIST(new Date());
+  const day = (ymd, title, isToday) => {
+    const list = itemsOn(ymd, isToday);
+    return `<div class="td-day"><h2 class="td-h">${title} <span>${nice(ymd)}</span></h2>${list.length ? list.map(i =>
+      `<div class="td-row${isToday && i.t && i.t < nowHM ? ' past' : ''}"><b>${esc(i.t || 'All day')}</b><span class="td-k" style="--lc:${i.c}">${esc(i.k)}</span><span class="td-x">${esc(i.x)}${i.s ? `<small>${esc(i.s)}</small>` : ''}</span></div>`).join('')
+      : '<p class="lv-note">Nothing on this day.</p>'}</div>`;
+  };
+  v.innerHTML = (key() ? '' : '<p class="lv-note">Type the secret key in the Leaves panel to see classes, events and payments.</p>')
+    + `<div class="td-cols">${day(t, `Today (${wd(t)})`, true)}${day(tm, `Tomorrow (${wd(tm)})`, false)}</div>`;
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('#todayBtn')) return;
+  todayOn = !todayOn; set('view', todayOn ? 'today' : 'board'); renderToday(); if (!todayOn) layout();
+});
+document.addEventListener('md:football', () => { if (todayOn) renderToday(); });
+const _rl = renderLeaves; renderLeaves = function () { _rl(); renderToday(); };
+
 renderLeaves(); renderClasses(); renderEvents(); renderFilms(); renderPay();
-setInterval(() => { renderClasses(); if (!document.activeElement.closest('#evForm')) renderEvents(); }, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
+setInterval(() => { renderToday(); renderClasses(); if (!document.activeElement.closest('#evForm')) renderEvents(); }, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
 reload();
 // release 11: the Sheet data updates once a day at about 18:00 (and when you tap Refresh or save)
 const stale = () => !data || !data.at || data.at < window.mdLast6pm();

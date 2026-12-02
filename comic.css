@@ -249,3 +249,18 @@ body.fit .widgets{overflow:auto}
 .py-acts{display:flex;gap:6px}
 .py-undo{min-height:44px;border:2px solid var(--outline);border-radius:8px;background:#ffe9a8;color:#141414;font-size:15px;padding:0 8px;cursor:pointer}
 .py-paid{font-size:16px;white-space:nowrap}
+/* release 19: Today view */
+.today-btn{flex:none;margin-left:10px;min-width:52px;min-height:52px;display:grid;place-items:center;position:relative;z-index:2}
+.today-btn[aria-pressed="true"]{background:var(--c-sun)}
+.today-view{margin-top:10px;background:var(--card,#fff);border:4px solid var(--outline);box-shadow:4px 4px 0 var(--outline);padding:6px 14px 14px}
+body.fit .today-view{flex:1;min-height:0;overflow:auto}
+.td-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}
+.td-h{font:26px var(--cap-font);margin:8px 0 6px;border-bottom:4px solid var(--outline);padding-bottom:4px}
+.td-h span{font-size:18px;color:var(--mute)}
+.td-row{display:grid;grid-template-columns:4.6em 6.4em minmax(0,1fr);gap:10px;align-items:center;border-bottom:2px dotted var(--rowline);padding:6px 0;font-size:19px}
+.td-row>b{font:800 22px var(--num-font)}
+.td-k{font:16px var(--cap-font);border:2px solid var(--outline);background:var(--lc);color:#141414;text-align:center;padding:2px 4px}
+.td-x{font-weight:700;min-width:0}
+.td-x small{display:block;font-weight:400;font-size:15px;color:var(--mute)}
+.td-row.past{opacity:.45}
+@media (max-width:900px){.hw-place{display:none}}

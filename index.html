@@ -52,6 +52,10 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
       <div id="time" class="time">--:--</div>
       <div id="date" class="date"></div>
     </div>
+    <button id="todayBtn" class="btn-sec today-btn" type="button" aria-pressed="false" title="Today view">
+      <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" fill="#fff" stroke="#141414" stroke-width="2.2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="#141414" stroke-width="2.2" fill="none"/><path class="tb-day" d="M7 14h4v4H7z" fill="#e63b2e"/></svg>
+      <span class="vh" id="todayBtnTx">Today view</span>
+    </button>
     <div class="top-right">
       <div id="hdrWx" class="hdr-wx" aria-live="polite"></div>
       <button id="awakeBtn" class="pill" type="button" aria-live="polite">
@@ -158,6 +162,7 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
       <div id="lvBox"></div>
     </section>
   </main>
+  <section id="todayView" class="today-view" hidden aria-label="Today"></section>
 </div>
 
 <!-- Settings drawer -->
