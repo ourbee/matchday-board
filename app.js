@@ -22,7 +22,15 @@ const store = {
 let favs = store.get('favs', []);           // teams I follow: [{id,name,logo,league}]
 let comps = store.get('comps', []);         // whole competitions I follow: [{id,name}]
 // auto: manual = only when I tap Refresh or change teams | open = also when the app opens | live = also every minute during a match | 3h = every 3 hours
-let opts = Object.assign({ days: 14, clock: '24', night: true, theme: 'light', scope: 'all', auto: 'manual', rem: [], tab: 'matches', panel: 'football', wxAuto: 'hourly' }, store.get('opts', {}));
+let opts = Object.assign({ days: 14, clock: '24', night: true, theme: 'light', scope: 'all', auto: 'daily', rem: [], tab: 'matches', panel: 'football', wxAuto: 'hourly' }, store.get('opts', {}));
+if (!opts.r11) { if (opts.auto === 'manual') opts.auto = 'daily'; opts.r11 = true; store.set('opts', opts); }   // release 11: daily 6 pm update
+// the last 18:00 in Kolkata (as a time stamp); data older than this is refreshed by the daily update
+function last6pm() {
+  const now = new Date(), ist = new Date(now.getTime() + 330 * 60000);
+  const d = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 18) - 330 * 60000;
+  return d <= now.getTime() ? d : d - 864e5;
+}
+window.mdLast6pm = last6pm;
 let formCache = store.get('form', {});      // { teamId: { t, last: [last finished matches], cs: { slug: latest stage in that competition } } }
 let tableCache = store.get('tables', {});   // { slug: { t, none, name, season, groups: [{name, rows}] } }
 let fired = store.get('fired', {});         // reminders that already rang: { 'eventId@minutes': time }
@@ -64,7 +72,7 @@ function tickClock() {
   const now = new Date();
   const parts = now.toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: opts.clock === '12' }).split(/\s+/);
   $('time').innerHTML = esc(parts[0]) + (parts[1] ? `<small>${esc(parts[1].toUpperCase())}</small>` : '');
-  $('date').textContent = now.toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('date').textContent = now.toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
   const h = hourOf(now);
   $('dim').classList.toggle('on', !!opts.night && (h >= 23 || h < 7));
   applyTheme(h);
@@ -101,7 +109,7 @@ function showAwake() {
   $('awakeTxt').textContent = on ? 'Screen stays on' : 'Tap to keep screen on';
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { keepAwake(); if (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS) refresh(); }
+  if (document.visibilityState === 'visible') { keepAwake(); if (opts.auto === 'daily' ? lastOk < last6pm() : (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS)) refresh(); }
 });
 
 /* ---------- fetching ---------- */
@@ -545,7 +553,7 @@ function checkReminders() {
 /* ---------- weather (Open-Meteo: free, no key) ---------- */
 const WX_URL = 'https://api.open-meteo.com/v1/forecast';
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
-const WX_STALE = 55 * 60000;
+const WX_STALE = 3 * 60 * 60000 - 5 * 60000;   // weather: every 3 hours
 let places = store.get('places', [{ name: 'Kolkata', admin: 'West Bengal', country: 'India', lat: 22.5626, lon: 88.363 }]);
 let wxCache = store.get('wx', {});          // { 'lat,lon': { t, cur, h, d } }
 const pKey = p => Number(p.lat).toFixed(2) + ',' + Number(p.lon).toFixed(2);
@@ -597,27 +605,52 @@ async function refreshWeather(force) {
   renderWeather();
 }
 let wxFailed = false;
+// rain window: the first run of hours (next 24 h) with a rain chance of 40% or more
+function rainWindow(c, idx) {
+  let a = -1, b = -1, mx = 0;
+  for (const k of idx) {
+    const r = c.h.rain[k] ?? 0;
+    if (r >= 40) { if (a < 0) a = k; b = k; mx = Math.max(mx, r); }
+    else if (a >= 0) break;
+  }
+  if (a < 0) return null;
+  const end = c.h.time[b + 1] || c.h.time[b];
+  return { from: hm(c.h.time[a]), to: hm(end), max: mx, now: a === idx[0] };
+}
+function hourIdx(c, n) {
+  const nowHour = c.cur.time.slice(0, 13) + ':00';
+  let i0 = c.h.time.findIndex(t => t >= nowHour); if (i0 < 0) i0 = 0;
+  return Array.from({ length: n }, (_, k) => i0 + k).filter(k => k < c.h.time.length);
+}
 function renderWeather() {
-  const box = $('wxBox');
-  const ts = places.map(p => (wxCache[pKey(p)] || {}).t).filter(Boolean);
+  const box = $('wxBox'), more = $('wxMoreBox');
   const st = $('wxStatus');
   st.classList.toggle('err', wxFailed);
-  st.textContent = wxFailed ? 'Could not reach the weather service — showing saved data.' : ts.length ? `Updated ${dayLabel(new Date(Math.min(...ts)))} ${fmtTime(new Date(Math.min(...ts)))}` : '';
-  if (!places.length) { box.innerHTML = '<p class="none">No places yet. Type a place name below and tap it.</p>'; return; }
-  box.innerHTML = places.map((p, i) => {
+  st.textContent = wxFailed ? 'No connection to the weather service. Saved data.' : '';
+  if (!places.length) { box.innerHTML = '<p class="none">No places yet. Tap More and add a place.</p>'; more.innerHTML = ''; return; }
+  const p0 = places[0], c0 = wxCache[pKey(p0)];
+  $('wxPlace') && ($('wxPlace').textContent = p0.name);
+  if (!c0) box.innerHTML = `<p class="none">${wxBusy ? 'Loading…' : 'No data yet. Tap Refresh.'}</p>`;
+  else {
+    const cur = c0.cur, dly = c0.d, [lab, ico] = wxInfo(cur.weather_code, !cur.is_day);
+    const rw = rainWindow(c0, hourIdx(c0, 24));
+    box.innerHTML = `<div class="wx-chips">
+      <div class="wx-chip wx-sky"><i>${ico}</i><span>${esc(lab)}<b>${Math.round(dly.temperature_2m_min[0])}–${Math.round(dly.temperature_2m_max[0])}°</b></span></div>
+      <div class="wx-chip"><i>🌡️</i><span>Feels like<b>${Math.round(cur.apparent_temperature)}°</b></span></div>
+      <div class="wx-chip"><i>🌅</i><span>Sunrise<b>${esc(hm(dly.sunrise[0]))}</b></span></div>
+      <div class="wx-chip"><i>🌇</i><span>Sunset<b>${esc(hm(dly.sunset[0]))}</b></span></div>
+      <div class="wx-chip"><i>💧</i><span>Humidity<b>${Math.round(cur.relative_humidity_2m)}%</b></span></div>
+      <div class="wx-chip"><i>🍃</i><span>Wind<b>${Math.round(cur.wind_speed_10m)} km/h</b></span></div>
+      ${rw ? `<div class="wx-chip wx-rain"><i>☔</i><span>${rw.now ? 'Rain likely now' : 'Rain likely'} · up to ${rw.max}%<b>${esc(rw.from)} – ${esc(rw.to)}</b></span></div>` : ''}
+    </div>`;
+  }
+  more.innerHTML = places.map((p, i) => {
     const c = wxCache[pKey(p)];
-    const where = [p.admin, p.country].filter(Boolean).join(', ');
     const btns = `<span class="wbtns">${i > 0 ? `<button type="button" class="link-btn" data-mainp="${i}">Make main</button>` : ''}<button type="button" class="link-btn" data-rmp="${i}">Remove</button></span>`;
-    const head = `<div class="whead"><h3>${esc(p.name)}</h3><small>${esc(where)}</small>${btns}</div>`;
-    if (!c) return `<article class="wcard">${head}<p class="none">${wxBusy ? 'Loading…' : 'No data yet. Tap Refresh.'}</p></article>`;
+    const head = `<div class="whead"><h3>${esc(p.name)}</h3>${btns}</div>`;
+    if (!c) return `<article class="wcard">${head}<p class="none">No data yet.</p></article>`;
     const cur = c.cur, dly = c.d;
-    const night = !cur.is_day, [lab, ico] = wxInfo(cur.weather_code, night);
-    // hourly: from the current hour, 24 hours
-    const nowHour = cur.time.slice(0, 13) + ':00';
-    let i0 = c.h.time.findIndex(t => t >= nowHour); if (i0 < 0) i0 = 0;
-    const idx = Array.from({ length: 24 }, (_, k) => i0 + k).filter(k => k < c.h.time.length);
-    const temps = idx.map(k => c.h.temp[k]), rains = idx.map(k => c.h.rain[k] ?? 0);
-    const rmax = Math.max(...rains), rAt = idx[rains.indexOf(rmax)];
+    const idx = hourIdx(c, 24);
     const isNight = t => { const di = dly.time.indexOf(t.slice(0, 10)); return di < 0 ? false : (t < dly.sunrise[di] || t > dly.sunset[di]); };
     const cells = idx.map((k, n) => {
       const t = c.h.time[k], [hl, hi] = wxInfo(c.h.code[k], isNight(t)), r = c.h.rain[k] ?? 0;
@@ -627,17 +660,12 @@ function renderWeather() {
       const [y, m, d] = dly.time[n].split('-').map(Number), dt = new Date(y, m - 1, d);
       const name = n === 1 ? 'Tomorrow' : dt.toLocaleDateString('en-IN', { weekday: 'long' });
       const [dl, di] = wxInfo(dly.weather_code[n], false);
-      return `<div class="dcell"><div class="dn">${esc(name)} <small>${esc(dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</small></div><div class="dline"><span class="hi">${di}</span><span class="tp">${Math.round(dly.temperature_2m_max[n])}° <small>/ ${Math.round(dly.temperature_2m_min[n])}°</small></span></div><div class="rp">${esc(dl)} · 💧${dly.precipitation_probability_max[n] ?? 0}%</div></div>`;
+      return `<div class="dcell"><div class="dn">${esc(name)}</div><div class="dline"><span class="hi">${di}</span><span class="tp">${Math.round(dly.temperature_2m_max[n])}° <small>/ ${Math.round(dly.temperature_2m_min[n])}°</small></span></div><div class="rp">${esc(dl)} · 💧${dly.precipitation_probability_max[n] ?? 0}%</div></div>`;
     }).join('');
-    return `<article class="wcard">${head}
-      <div class="wnow"><span class="wico">${ico}</span><span class="wbig">${Math.round(cur.temperature_2m)}°</span>
-        <div class="wdesc"><b>${esc(lab)}</b><br>Feels like ${Math.round(cur.apparent_temperature)}° · Humidity ${Math.round(cur.relative_humidity_2m)}% · Wind ${Math.round(cur.wind_speed_10m)} km/h<br>
-        Today ${Math.round(dly.temperature_2m_min[0])}° to ${Math.round(dly.temperature_2m_max[0])}° · Sunrise ${esc(hm(dly.sunrise[0]))} · Sunset ${esc(hm(dly.sunset[0]))}<br>
-        <span class="mute">Local time there: ${esc(hm(cur.time))}</span></div></div>
-      <h4>Next 24 hours <small>${Math.round(Math.min(...temps))}° to ${Math.round(Math.max(...temps))}° · ${rmax >= 20 ? `highest rain chance ${rmax}% at ${esc(hm(c.h.time[rAt]))}` : 'little chance of rain'}</small></h4>
-      <div class="whours">${cells}</div>
-      <h4>Next 3 days</h4><div class="wdays">${days}</div>
-    </article>`;
+    const now = i === 0 ? '' : `<p class="wdesc">${wxInfo(cur.weather_code, !cur.is_day)[1]} <b>${Math.round(cur.temperature_2m)}°</b> · feels ${Math.round(cur.apparent_temperature)}° · 💧${Math.round(cur.relative_humidity_2m)}% · local time ${esc(hm(cur.time))}</p>`;
+    return `<article class="wcard">${head}${now}
+      <h4>Next 24 hours</h4><div class="whours">${cells}</div>
+      <h4>Next 3 days</h4><div class="wdays">${days}</div></article>`;
   }).join('');
 }
 function setPanel() {
@@ -832,7 +860,7 @@ $('wxResults').addEventListener('click', e => {
   else { if (places.length >= 8) { $('wxHint').textContent = 'You can keep up to 8 places. Remove one first.'; return; } places.push(p); }
   store.set('places', places); searchPlaces(); renderWeather(); refreshWeather(false);
 });
-$('wxBox').addEventListener('click', e => {
+$('wxMoreBox').addEventListener('click', e => {
   const rm = e.target.closest('[data-rmp]'), mk = e.target.closest('[data-mainp]');
   if (rm) places.splice(Number(rm.dataset.rmp), 1);
   else if (mk) { const [p] = places.splice(Number(mk.dataset.mainp), 1); places.unshift(p); }
@@ -855,6 +883,7 @@ let autoTimer = null;
 function scheduleAuto() {
   clearInterval(autoTimer);
   if (opts.auto === '3h') autoTimer = setInterval(() => { if (!refreshing) refresh(); }, AUTO_MS);
+  if (opts.auto === 'daily') autoTimer = setInterval(() => { if (!refreshing && !document.hidden && (favs.length || comps.length) && lastOk < last6pm()) refresh(); }, 60000);
 }
 // every 15 minutes nudge the layout a couple of pixels (protects OLED screens)
 let shift = 0;
@@ -862,10 +891,10 @@ setInterval(() => { shift = (shift + 1) % 4; $('app').style.transform = `transla
 // re-render once a minute so "Today/Tomorrow" and finished matches roll over
 setInterval(() => { if ($('drawer').hidden) render(); }, 60000);
 scheduleAuto();
-// weather: every 30 minutes, refresh only if the weather panel is open, the data is old, and you chose hourly updates
+// weather: every 30 minutes, refresh only if the data is about 3 hours old (option "Every 3 hours")
 setInterval(() => { if (opts.wxAuto === 'hourly' && !document.hidden) refreshWeather(false); }, 30 * 60000);
 // at start: load data only if there is none yet, or if you chose automatic updates and the data is old
-if ((favs.length || comps.length) && (!lastOk || (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS))) refresh();
+if ((favs.length || comps.length) && (!lastOk || (opts.auto === 'daily' ? lastOk < last6pm() : (opts.auto !== 'manual' && Date.now() - lastOk > AUTO_MS)))) refresh();
 else { scheduleLive(); if (favs.some(f => !formCache[f.id])) refreshExtras(false); }
 setTab(opts.tab);
 setPanel(opts.panel);

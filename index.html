@@ -57,11 +57,11 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
       <button id="awakeBtn" class="pill" type="button" aria-live="polite">
         <span class="dot"></span><span id="awakeTxt">Screen: starting…</span>
       </button>
-      <button id="refreshBtn" class="btn-sec" type="button" aria-label="Refresh now">
-        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Refresh</span>
+      <button id="refreshBtn" class="btn-sec" type="button" aria-label="Refresh now" title="Refresh">
+        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="vh">Refresh</span>
       </button>
-      <button id="themeBtn" class="btn-sec" type="button" aria-label="Switch between light and dark mode">
-        <svg viewBox="0 0 24 24"><path d="M21 13.5A9 9 0 1 1 10.5 3a7 7 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="themeTxt">Dark mode</span>
+      <button id="themeBtn" class="btn-sec" type="button" aria-label="Switch between light and dark mode" title="Light or dark">
+        <svg viewBox="0 0 24 24"><path d="M21 13.5A9 9 0 1 1 10.5 3a7 7 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="themeTxt" class="vh">Dark mode</span>
       </button>
       <button id="settingsBtn" class="btn-main" type="button">
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><span id="settingsTxt">Add teams</span>
@@ -110,19 +110,23 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
 
     <!-- Widget: weather -->
     <section class="widget widget-weather" id="w-weather" data-panel="weather">
-      <div class="cap" style="--c:var(--c-sky)"><span class="grip" aria-hidden="true">⠿</span>Weather</div>
-      <div class="tabrow"><span id="wxStatus" class="status"></span></div>
-      <div id="wxBox" class="wxcards"></div>
-      <div class="wxadd">
-        <h3>Add a place</h3>
-        <label class="field"><span>Type the name of a city or town</span>
-          <input id="wxSearch" type="search" placeholder="For example: Mumbai, Santiniketan, London" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <div id="wxHint" class="hint"></div>
-        <div id="wxResults" class="team-grid"></div>
-        <label class="opt"><span>Update the weather</span>
-          <select id="wxAuto"><option value="hourly">Every hour (only while this panel is open)</option><option value="manual">Only when I tap Refresh</option></select></label>
-        <p class="fine">Weather data: Open-Meteo. Times for each place are the local time of that place.</p>
-      </div>
+      <div class="cap" style="--c:var(--c-sky)"><span class="grip" aria-hidden="true">⠿</span>Weather · <span id="wxPlace">Kolkata</span></div>
+      <span id="wxStatus" class="status wx-status"></span>
+      <div id="wxBox"></div>
+      <details id="wxMore" class="fold">
+        <summary><span class="f-more">More</span><span class="f-less">Less</span></summary>
+        <div id="wxMoreBox"></div>
+        <div class="wxadd">
+          <h3>Add a place</h3>
+          <label class="field"><span>Type the name of a city or town</span>
+            <input id="wxSearch" type="search" placeholder="For example: Mumbai, Santiniketan, London" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <div id="wxHint" class="hint"></div>
+          <div id="wxResults" class="team-grid"></div>
+          <label class="opt"><span>Update the weather</span>
+            <select id="wxAuto"><option value="hourly">Every 3 hours</option><option value="manual">Only when I tap Refresh</option></select></label>
+          <p class="fine">Weather data: Open-Meteo. Times for each place are the local time of that place. The first place is the main place.</p>
+        </div>
+      </details>
     </section>
     <!-- Widget: my classes (timetable sheet, leftmost tab) -->
     <section class="widget widget-classes" id="w-classes" data-panel="classes">
@@ -198,7 +202,7 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
         <select id="optTheme"><option value="light">Light (bright)</option><option value="dark">Dark</option><option value="auto">Automatic (dark from 6 pm to 7 am)</option></select>
       </label>
       <label class="opt"><span>Update the scores</span>
-        <select id="optAuto"><option value="manual">Only when I tap Refresh or change teams</option><option value="open">Also when the app opens (if data is 3 hours old)</option><option value="live">Also every minute during a live match</option><option value="3h">Every 3 hours</option></select>
+        <select id="optAuto"><option value="daily">Once a day, at about 6 pm</option><option value="manual">Only when I tap Refresh or change teams</option><option value="open">Also when the app opens (if data is 3 hours old)</option><option value="live">Also every minute during a live match</option><option value="3h">Every 3 hours</option></select>
       </label>
       <label class="opt"><span>Clock</span>
         <select id="optClock"><option value="24">24-hour</option><option value="12">12-hour</option></select>

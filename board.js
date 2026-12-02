@@ -53,6 +53,55 @@ board.addEventListener('pointerup', endDrag);
 board.addEventListener('pointercancel', endDrag);
 applyOrder();
 
+/* ---------- 1b. fit the board to the screen, and resize panels (release 11) ----------
+   The board is a grid: portrait 2 columns x 3 rows, landscape 3 columns x 2 rows.
+   Each panel is 1..columns wide and 1..rows high. Drag the corner handle ◢ to change it. Sizes are saved. */
+const DEF_SIZE = { weather: [1, 2] };
+let sizes = get('sizes') || {};
+const fitMode = () => innerWidth >= 700;
+const gridCols = () => innerWidth > innerHeight && innerWidth >= 1000 ? 3 : 2;
+const gridRows = () => gridCols() === 3 ? 2 : 3;
+const sizeKey = () => gridCols() === 3 ? 'L' : 'P';
+function sizeOf(id) { const s = (sizes[sizeKey()] || {})[id] || DEF_SIZE[id] || [1, 1]; return [Math.min(s[0], gridCols()), Math.min(s[1], gridRows())]; }
+function layout() {
+  const fit = fitMode();
+  document.body.classList.toggle('fit', fit);
+  board.querySelectorAll('[data-panel]').forEach(w => {
+    if (!w.querySelector('.rs')) w.insertAdjacentHTML('beforeend', '<span class="rs" aria-hidden="true">◢</span>');
+    const [c, r] = sizeOf(w.dataset.panel);
+    w.style.gridColumn = fit ? `span ${c}` : ''; w.style.gridRow = fit ? `span ${r}` : '';
+  });
+  if (!fit) { board.style.gridAutoRows = ''; board.style.gridTemplateColumns = ''; return; }
+  const gap = parseFloat(getComputedStyle(board).rowGap) || 10, rows = gridRows();
+  board.style.gridTemplateColumns = `repeat(${gridCols()}, minmax(0, 1fr))`;
+  board.style.gridAutoRows = `${Math.max(120, (board.clientHeight - gap * (rows - 1)) / rows)}px`;
+}
+addEventListener('resize', layout);
+addEventListener('orientationchange', () => setTimeout(layout, 300));
+let rz = null;
+board.addEventListener('pointerdown', e => {
+  const h = e.target.closest('.rs'); if (!h || !fitMode()) return;
+  const w = h.closest('[data-panel]'); e.preventDefault(); e.stopPropagation();
+  const r = w.getBoundingClientRect(), [c0, r0] = sizeOf(w.dataset.panel);
+  rz = { w, id: e.pointerId, left: r.left, top: r.top, cw: (r.width + 10) / c0, rh: (r.height + 10) / r0, c: c0, r: r0 };
+  w.classList.add('resizing');
+  try { h.setPointerCapture(e.pointerId); } catch (err) {}
+}, true);
+board.addEventListener('pointermove', e => {
+  if (!rz || e.pointerId !== rz.id) return;
+  const c = Math.max(1, Math.min(gridCols(), Math.round((e.clientX - rz.left) / rz.cw)));
+  const r = Math.max(1, Math.min(gridRows(), Math.round((e.clientY - rz.top) / rz.rh)));
+  if (c !== rz.c || r !== rz.r) { rz.c = c; rz.r = r; rz.w.style.gridColumn = `span ${c}`; rz.w.style.gridRow = `span ${r}`; }
+});
+function endResize() {
+  if (!rz) return;
+  const k = sizeKey(); sizes[k] = sizes[k] || {}; sizes[k][rz.w.dataset.panel] = [rz.c, rz.r]; set('sizes', sizes);
+  rz.w.classList.remove('resizing'); rz = null; layout();
+}
+board.addEventListener('pointerup', endResize);
+board.addEventListener('pointercancel', endResize);
+layout(); requestAnimationFrame(layout);
+
 /* ---------- 2. shared data ---------- */
 let data = get('data');            // last good copy: {data:{Leaves:[...]...}, at}
 let state = 'idle', errMsg = '', badKey = false;
@@ -89,6 +138,8 @@ function serviceYearStart(d) {   // the service year starts on 27 September
 const nice = d => { const t = new Date(d + 'T12:00:00'); return isNaN(t) ? esc(d) : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }); };
 const num = v => { const n = Number(v); return isFinite(n) ? n : 0; };
 const fmtDays = n => (Math.round(n * 10) / 10).toString();
+let lvOpen = false;
+document.addEventListener('toggle', e => { if (e.target.id === 'lvMore') lvOpen = e.target.open; }, true);
 let sureId = null, form = { date: '', type: 'CL', days: '1', notes: '' };
 
 function renderLeaves() {
@@ -115,6 +166,7 @@ function renderLeaves() {
       <div style="--lc:${COLOURS.EL}"><span>EL taken</span><b>${fmtDays(elTaken)}</b><small>this service year</small></div>
       <div style="--lc:${COLOURS.COMP_USED}"><span>Comp off</span><b>${fmtDays(comp)}</b><small>left to use</small></div>
     </div>
+    <details class="fold" id="lvMore"${lvOpen ? ' open' : ''}><summary><span class="f-more">Add or see leaves</span><span class="f-less">Close</span></summary>
     <p class="lv-note">Service year: ${nice(sy)} to ${nice(syEnd)}. The EL balance comes in a later step (leave rules).</p>
     <h3 class="sec-h">Add a leave</h3>
     <form id="lvForm" class="lv-form">
@@ -129,7 +181,7 @@ function renderLeaves() {
       <span>${fmtDays(num(r.days))} day${num(r.days) === 1 ? '' : 's'}${r.notes ? ' · ' + esc(r.notes) : ''}</span>
       <button type="button" data-del="${esc(r.id)}" class="${sureId === String(r.id) ? 'sure' : ''}">${sureId === String(r.id) ? 'Delete?' : '✕'}</button></div>`).join('') : '<p class="lv-note">No leave in this service year.</p>'}</div>
     <p class="lv-note">${state === 'loading' ? 'Loading…' : data && data.at ? 'Updated ' + new Date(data.at).toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }) : ''}
-      · <button type="button" class="link-btn" id="keyForget">Change the secret key</button></p>`;
+      · <button type="button" class="link-btn" id="keyForget">Change the secret key</button></p></details>`;
 }
 
 document.addEventListener('submit', async e => {
@@ -273,8 +325,10 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-clv]
 renderLeaves(); renderClasses(); renderEvents();
 setInterval(() => { renderClasses(); if (!document.activeElement.closest('#evForm')) renderEvents(); }, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
 reload();
-setInterval(() => { if (!document.hidden && state !== 'saving' && !document.activeElement.closest('#lvForm')) reload(); }, 10 * 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && data && Date.now() - data.at > 10 * 60000) reload(); });
+// release 11: the Sheet data updates once a day at about 18:00 (and when you tap Refresh or save)
+const stale = () => !data || !data.at || data.at < window.mdLast6pm();
+setInterval(() => { if (!document.hidden && state !== 'saving' && state !== 'loading' && !document.activeElement.closest('form') && stale()) reload(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && stale()) reload(); });
 /* ---------- 6. header: temperature, humidity, air quality (first place in the Weather panel) ---------- */
 const AQI = [[50, 'Good', '#6cc070'], [100, 'Moderate', '#ffd23f'], [150, 'Poor', '#f28c28'], [200, 'Unhealthy', '#e63b2e'], [300, 'Very poor', '#8e6bd8'], [1e9, 'Hazardous', '#7a1f1f']];
 async function headerWx() {
@@ -291,10 +345,12 @@ function drawHeaderWx(v) {
   const box = $('hdrWx'); if (!box || !v) return;
   const q = AQI.find(x => v.aqi <= x[0]) || AQI[0];
   box.innerHTML = `<span class="hw-place">${esc(v.name)}</span><span class="hw-t">${Math.round(v.t)}°</span>
-    <span class="hw-h">💧 ${Math.round(v.h)}%</span><span class="hw-aqi" style="--aq:${q[2]}">AQI ${Math.round(v.aqi)} · ${q[1]}</span>`;
+    <span class="hw-h">💧${Math.round(v.h)}%</span><span class="hw-aqi" style="--aq:${q[2]}" title="${q[1]}">AQI ${Math.round(v.aqi)}</span>`;
 }
-drawHeaderWx(get('hdrwx')); headerWx();
-setInterval(() => { if (!document.hidden) headerWx(); }, 30 * 60000);
+const HW_MS = 3 * 60 * 60000 - 5 * 60000;   // header weather: every 3 hours
+const hwOld = () => { const v = get('hdrwx'); return !v || !v.at || Date.now() - v.at > HW_MS || v.name !== ((get('places') || [])[0] || { name: 'Kolkata' }).name; };
+drawHeaderWx(get('hdrwx')); if (hwOld()) headerWx();
+setInterval(() => { if (!document.hidden && hwOld()) headerWx(); }, 60000);
 
-window.mdBoard = { reload: () => { headerWx(); return reload(); } };
+window.mdBoard = { reload: () => { headerWx(); return reload(); }, headerWx, layout };
 })();

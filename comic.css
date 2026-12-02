@@ -160,3 +160,58 @@ body.drag-on .widget{transition:transform .12s}
 .ev-row button{min-height:44px;min-width:44px;border:2px solid var(--outline);border-radius:8px;background:var(--bg);cursor:pointer}
 .ev-row button.sure{background:var(--c-red);color:#fff}
 .top .clock{align-self:center}
+
+/* ===== release 11: everything fits on one screen ===== */
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* header: one slim row */
+.top{min-height:0;padding:6px 12px;flex-wrap:nowrap;align-items:center;gap:12px}
+.top .clock{display:flex;align-items:center;gap:12px;padding:0 14px;border-radius:14px;align-self:center}
+.top .time{font-size:44px;line-height:1.15}
+.top .date{font-size:20px;margin:0;line-height:1.1;max-width:9em}
+.top .top-right{flex-direction:row;align-items:center;gap:10px;flex-wrap:nowrap}
+.top .btn-sec{min-height:48px;width:52px;padding:0;justify-content:center}
+.hdr-wx{display:flex;align-items:center;gap:10px;padding:4px 12px;border-width:3px}
+.hw-place{font-size:20px}
+.hw-t{font-size:30px;grid-row:auto}
+.hw-h,.hw-aqi{font-size:16px}
+/* the board fills the rest of the screen */
+body.fit .app{height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+  padding:calc(8px + var(--safe-t)) calc(10px + var(--safe-r)) calc(8px + var(--safe-b)) calc(10px + var(--safe-l))}
+body.fit .widgets{flex:1;min-height:0;margin-top:10px;gap:10px;align-items:stretch;grid-auto-flow:row dense;overflow:hidden}
+body.fit .widget,body.fit .widget-football,body.fit .widget-weather{max-height:none;height:100%;overflow:auto;padding:0 12px 12px}
+body.fit .jump{display:none}
+.widget{box-shadow:4px 4px 0 var(--outline)}
+.cap{font-size:22px;min-height:40px;padding:5px 14px 5px 8px;margin:0 0 8px -12px}
+/* resize handle */
+.rs{position:sticky;float:right;bottom:0;margin:-30px -10px -12px 0;width:40px;height:40px;display:grid;place-items:end;font-size:20px;line-height:1;color:var(--mute);cursor:nwse-resize;touch-action:none;z-index:4;padding:0 3px 2px 0}
+body:not(.fit) .rs{display:none}
+.widget.resizing{outline:6px dashed var(--c-blue);outline-offset:-10px}
+/* tighter panel contents */
+.cl-day{font-size:19px;margin:4px 0 2px}
+.cl-row,.ev-row{padding:3px 0}
+.cl-seg button{min-height:40px}
+.lv-sum b{font-size:34px}
+.lv-sum div{padding:4px}
+.fold{margin-top:8px}
+.fold>summary{min-height:44px}
+.widget-football .tabs button{min-height:40px}
+/* weather: no inner box, comic chips */
+.wx-status:empty{display:none}
+.wx-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wx-chip{display:flex;align-items:center;gap:8px;border:3px solid var(--outline);border-radius:12px;padding:5px 8px;background:var(--bg);font-size:15px;line-height:1.15}
+.wx-chip i{font-style:normal;font-size:28px}
+.wx-chip b{display:block;font:800 22px var(--num-font)}
+.wx-sky{background:#dff0fb;color:#141414}
+.wx-rain{grid-column:1/-1;background:#bfe0f7;color:#141414}
+#wxMoreBox .wcard{border:0;padding:0;background:none;margin-top:6px}
+#wxMoreBox .wcard+.wcard{border-top:3px solid var(--outline);padding-top:8px}
+.wxcards{margin:0}
+.top .time{flex:none;white-space:nowrap}
+.top .clock{flex:none}
+.hdr-wx>*{white-space:nowrap}
+.top .top-right{margin-left:auto}
+.hdr-wx{flex:none}
+body.fit .widget{display:flex;flex-direction:column}
+body.fit .widget>.cap{align-self:flex-start;flex:none}
+body.fit .widget>*{flex:none}
+.rs{position:sticky;float:none;bottom:0;align-self:flex-end;margin:auto -10px -12px 0;flex:none}
