@@ -414,6 +414,13 @@ function addMonths(ymd, n, day) {   // keeps the due day; a short month uses its
   const last = new Date(Date.UTC(Y, M + 1, 0)).getUTCDate();
   return `${Y}-${String(M + 1).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
 }
+function prevPaid(p) {   // the paid date one step back (for "Undo paid")
+  const start = String(p.start || '').slice(0, 10), paid = String(p.paid || '').slice(0, 10), step = { M1: 1, M3: 3, M6: 6, Y1: 12 }[p.repeat];
+  if (!paid || !step || paid <= start) return '';
+  const day = Number(start.slice(8, 10)); let prev = '', d = start;
+  for (let i = 1; d < paid && i < 2000; i++) { prev = d; d = addMonths(start, step * i, day); }
+  return prev;
+}
 function nextDue(p) {   // the first due date after the last paid one; null = nothing more to pay
   const start = String(p.start || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return null;
   const paid = String(p.paid || '').slice(0, 10), step = { M1: 1, M3: 3, M6: 6, Y1: 12 }[p.repeat];
@@ -434,7 +441,7 @@ function renderPay() {
   const soon = list.filter((x, i) => i < 3 || daysTo(x.d) < 0);   // release 17: the next 3 payments, and every late one
   const when = n => n < 0 ? `<span class="py-late">${-n} day${n === -1 ? '' : 's'} late</span>` : n === 0 ? '<span class="py-late">Today</span>' : n === 1 ? 'Tomorrow' : `in ${n} days`;
   const row = (x, full) => `<div class="py-row${daysTo(x.d) < 0 ? ' late' : ''}"><b>${nice(x.d)}</b><span class="py-n">${esc(x.p.name)}${x.p.amount !== '' ? ' · ' + money(x.p.amount) : ''}<small>${full ? esc(REPEAT[x.p.repeat] || '') + (x.p.paid ? ' · last paid for ' + nice(String(x.p.paid).slice(0, 10)) : '') : when(daysTo(x.d))}</small></span>
-    ${full ? `<button type="button" class="py-del${pySure === String(x.p.id) ? ' sure' : ''}" data-pydel="${esc(x.p.id)}">${pySure === String(x.p.id) ? 'Delete?' : '✕'}</button>` : `<button type="button" class="py-paid" data-paid="${esc(x.p.id)}"${pyBusy ? ' disabled' : ''}>Paid</button>`}</div>`;
+    ${full ? `<span class="py-acts">${x.p.paid ? `<button type="button" class="py-undo" data-pyundo="${esc(x.p.id)}"${pyBusy ? ' disabled' : ''}>Undo paid</button>` : ''}<button type="button" class="py-del${pySure === String(x.p.id) ? ' sure' : ''}" data-pydel="${esc(x.p.id)}">${pySure === String(x.p.id) ? 'Delete?' : '✕'}</button></span>` : `<button type="button" class="py-paid" data-paid="${esc(x.p.id)}"${pyBusy ? ' disabled' : ''}>Mark as paid</button>`}</div>`;
   if (!pyForm.start) pyForm.start = todayStr();
   box.innerHTML = `${pyMsg ? `<p class="lv-err">${esc(pyMsg)}</p>` : ''}
     ${soon.length ? soon.map(x => row(x, false)).join('') : '<p class="lv-note">No payments yet.</p>'}
@@ -469,6 +476,11 @@ document.addEventListener('click', async e => {
   if (pb) {
     const p = ((data && data.data && data.data.Payments) || []).find(x => String(x.id) === pb.dataset.paid); if (!p) return;
     return pySave(Object.assign({}, p, { paid: nextDue(p) }));
+  }
+  const un = e.target.closest('[data-pyundo]');
+  if (un) {
+    const p = ((data && data.data && data.data.Payments) || []).find(x => String(x.id) === un.dataset.pyundo); if (!p) return;
+    return pySave(Object.assign({}, p, { paid: prevPaid(p) }));
   }
   const del = e.target.closest('[data-pydel]');
   if (del) {

@@ -246,3 +246,6 @@ body.fit .widgets{overflow:auto}
 .py-paid,.py-del{min-height:44px;min-width:44px;border:3px solid var(--outline);border-radius:8px;background:#b8e0b0;color:#141414;font:18px var(--cap-font);cursor:pointer;padding:0 10px}
 .py-del{background:var(--bg);border-width:2px;font:15px var(--body-font,inherit)}
 .py-del.sure{background:var(--c-red);color:#fff}
+.py-acts{display:flex;gap:6px}
+.py-undo{min-height:44px;border:2px solid var(--outline);border-radius:8px;background:#ffe9a8;color:#141414;font-size:15px;padding:0 8px;cursor:pointer}
+.py-paid{font-size:16px;white-space:nowrap}
