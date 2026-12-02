@@ -140,6 +140,12 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
       <div id="evBox"></div>
     </section>
 
+    <!-- Widget: films to watch (Letterboxd watchlist, read by the Apps Script) -->
+    <section class="widget widget-films" id="w-films" data-panel="films">
+      <div class="cap" style="--c:#b99be8"><span class="grip" aria-hidden="true">⠿</span>Films to watch</div>
+      <div id="flBox"></div>
+    </section>
+
     <!-- Widget: leaves (data from the Google Sheet) -->
     <section class="widget widget-leaves" id="w-leaves" data-panel="leaves">
       <div class="cap" style="--c:var(--c-sun)"><span class="grip" aria-hidden="true">⠿</span>Leaves</div>

@@ -56,7 +56,7 @@ applyOrder();
 /* ---------- 1b. fit the board to the screen, and resize panels (release 11) ----------
    The board is a grid: portrait 2 columns x 3 rows, landscape 3 columns x 2 rows.
    Each panel is 1..columns wide and 1..rows high. Drag the corner handle ◢ to change it. Sizes are saved. */
-const DEF_SIZE = { weather: [1, 2] };
+const DEF_SIZE = {};   // release 14: every panel starts 1 column x 1 row (6 panels = 2x3 portrait, 3x2 landscape)
 const UNITS = 12;   // release 13: rows are 12 small steps, so a panel can be a little taller or shorter
 let sizes = get('sizes2');
 if (!sizes) {   // convert the release 11 sizes (3 rows portrait, 2 rows landscape) to 12 steps
@@ -124,14 +124,14 @@ async function reload() {
   state = 'loading'; renderLeaves();
   try {
     const j = await call({ action: 'read' });
-    data = { data: j.data, calendar: j.calendar, timetable: j.timetable, holidays: j.holidays, at: Date.now() }; set('data', data); state = 'ok'; errMsg = '';
+    data = { data: j.data, calendar: j.calendar, timetable: j.timetable, holidays: j.holidays, films: j.films, at: Date.now() }; set('data', data); state = 'ok'; errMsg = '';
   } catch (e) {
     state = 'err';
     badKey = String(e.message) === 'bad key';
     errMsg = 'No connection to the Google Sheet. The board shows the last saved data.';
   }
   if (state === 'ok') badKey = false;
-  renderLeaves(); renderClasses(); renderEvents();
+  renderLeaves(); renderClasses(); renderEvents(); renderFilms();
 }
 
 /* ---------- 3. Leaves panel: EL, CL, comp offs. Half days allowed. ---------- */
@@ -340,7 +340,44 @@ function renderClasses() {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clManual = { v: b.dataset.clv, p: period() }; set('clManual', clManual); renderClasses(); } });
 
-renderLeaves(); renderClasses(); renderEvents();
+/* ---------- 7. Films to watch: the Letterboxd watchlist. 5 films show; the rest are in a fold. ▲ ▼ change the order (saved in the Sheet). ---------- */
+let flOpen = false, flSaveT = null, flOrder = null, flMsg = '';
+document.addEventListener('toggle', e => { if (e.target.id === 'flMore') flOpen = e.target.open; }, true);
+function filmList() {
+  const f = data && data.films;
+  if (!f || f.error || !Array.isArray(f.list)) return null;
+  const bySlug = {}; f.list.forEach(x => { bySlug[x.s] = x; });
+  const order = (flOrder || f.order || []).filter(s => bySlug[s]);            // films that left the watchlist (watched) drop out
+  const seen = new Set(order);
+  return order.map(s => bySlug[s]).concat(f.list.filter(x => !seen.has(x.s))); // new films go to the end
+}
+function renderFilms() {
+  const box = $('flBox'); if (!box) return;
+  if (!key()) { box.innerHTML = '<p class="lv-note">Type the secret key in the Leaves panel first.</p>'; return; }
+  const f = data && data.films, list = filmList();
+  if (!list) { box.innerHTML = `<p class="lv-note">${f && f.error ? '<span class="lv-err">Could not read the Letterboxd watchlist.</span> ' : ''}${f ? '' : 'The script must be updated (release 14).'}</p>`; return; }
+  if (!list.length) { box.innerHTML = '<p class="lv-note">The watchlist is empty, or it is not public.</p>'; return; }
+  const row = (x, i) => `<div class="fl-row"><b>${i + 1}</b><a href="https://letterboxd.com/film/${encodeURIComponent(x.s)}/" target="_blank" rel="noopener">${esc(x.n)}</a>
+    <span class="fl-btns"><button type="button" data-flmv="${i}" data-d="-1" aria-label="Move up"${i ? '' : ' disabled'}>▲</button><button type="button" data-flmv="${i}" data-d="1" aria-label="Move down"${i < list.length - 1 ? '' : ' disabled'}>▼</button>${i >= 5 ? `<button type="button" data-flmv="${i}" data-d="top" aria-label="Move to the top">Top</button>` : ''}</span></div>`;
+  box.innerHTML = `<div class="fl-list">${list.slice(0, 5).map(row).join('')}</div>
+    ${list.length > 5 ? `<details class="fold" id="flMore"${flOpen ? ' open' : ''}><summary><span class="f-more">More (${list.length - 5})</span><span class="f-less">Less</span></summary>
+    <div class="fl-list">${list.slice(5).map((x, i) => row(x, i + 5)).join('')}</div></details>` : ''}
+    ${flMsg ? `<p class="lv-note">${esc(flMsg)}</p>` : ''}`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-flmv]'); if (!b) return;
+  const list = filmList(); if (!list) return;
+  const i = Number(b.dataset.flmv), d = b.dataset.d, [x] = list.splice(i, 1);
+  list.splice(d === 'top' ? 0 : Math.max(0, Math.min(list.length, i + Number(d))), 0, x);
+  flOrder = list.map(y => y.s); flMsg = ''; renderFilms();
+  clearTimeout(flSaveT);
+  flSaveT = setTimeout(async () => {
+    try { await call({ action: 'setting', name: 'filmOrder', value: JSON.stringify(flOrder) }); if (data && data.films) { data.films.order = flOrder; set('data', data); } }
+    catch (err) { flMsg = 'Could not save the order. Check the internet connection.'; renderFilms(); }
+  }, 1500);
+});
+
+renderLeaves(); renderClasses(); renderEvents(); renderFilms();
 setInterval(() => { renderClasses(); if (!document.activeElement.closest('#evForm')) renderEvents(); }, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
 reload();
 // release 11: the Sheet data updates once a day at about 18:00 (and when you tap Refresh or save)

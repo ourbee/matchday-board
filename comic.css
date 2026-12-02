@@ -227,3 +227,12 @@ body.fit .widget>*{flex:none}
 .rs{width:48px;height:48px;font-size:26px;color:var(--ink)}
 @media (max-width:760px){.hw-place{display:none}}
 .cl-n{font-size:15px;color:var(--mute)}
+/* release 14: films */
+.fl-list{display:grid}
+.fl-row{display:grid;grid-template-columns:1.8em minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:2px dotted var(--rowline);padding:3px 0;font-size:17px}
+.fl-row b{font-family:var(--num-font);color:var(--mute)}
+.fl-row a{color:var(--ink);text-decoration:none;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fl-btns{display:flex;gap:4px}
+.fl-btns button{min-height:40px;min-width:40px;border:2px solid var(--outline);border-radius:8px;background:var(--bg);color:var(--ink);font-size:15px;cursor:pointer}
+.fl-btns button:disabled{opacity:.3}
+body.fit .widgets{overflow:auto}
