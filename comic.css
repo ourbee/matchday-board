@@ -236,3 +236,13 @@ body.fit .widget>*{flex:none}
 .fl-btns button{min-height:40px;min-width:40px;border:2px solid var(--outline);border-radius:8px;background:var(--bg);color:var(--ink);font-size:15px;cursor:pointer}
 .fl-btns button:disabled{opacity:.3}
 body.fit .widgets{overflow:auto}
+/* release 16: payments */
+.py-row{display:grid;grid-template-columns:5.2em minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:2px dotted var(--rowline);padding:4px 0;font-size:17px}
+.py-row>b{font-family:var(--num-font)}
+.py-n{font-weight:700;min-width:0}
+.py-n small{display:block;font-weight:400;font-size:14px;color:var(--mute)}
+.py-late{color:var(--c-red);font-weight:700}
+.py-row.late>b{color:var(--c-red)}
+.py-paid,.py-del{min-height:44px;min-width:44px;border:3px solid var(--outline);border-radius:8px;background:#b8e0b0;color:#141414;font:18px var(--cap-font);cursor:pointer;padding:0 10px}
+.py-del{background:var(--bg);border-width:2px;font:15px var(--body-font,inherit)}
+.py-del.sure{background:var(--c-red);color:#fff}

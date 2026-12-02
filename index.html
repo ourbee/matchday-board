@@ -146,6 +146,12 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
       <div id="flBox"></div>
     </section>
 
+    <!-- Widget: payments (rent, bills, premiums; data from the Google Sheet) -->
+    <section class="widget widget-pay" id="w-pay" data-panel="pay">
+      <div class="cap" style="--c:#7fd1c7"><span class="grip" aria-hidden="true">⠿</span>Payments</div>
+      <div id="pyBox"></div>
+    </section>
+
     <!-- Widget: leaves (data from the Google Sheet) -->
     <section class="widget widget-leaves" id="w-leaves" data-panel="leaves">
       <div class="cap" style="--c:var(--c-sun)"><span class="grip" aria-hidden="true">⠿</span>Leaves</div>

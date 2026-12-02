@@ -131,7 +131,7 @@ async function reload() {
     errMsg = 'No connection to the Google Sheet. The board shows the last saved data.';
   }
   if (state === 'ok') badKey = false;
-  renderLeaves(); renderClasses(); renderEvents(); renderFilms();
+  renderLeaves(); renderClasses(); renderEvents(); renderFilms(); renderPay();
 }
 
 /* ---------- 2b. setup code (release 15). A Home Screen app on the iPad does NOT share storage with Safari.
@@ -382,7 +382,7 @@ function renderFilms() {
   const box = $('flBox'); if (!box) return;
   if (!key()) { box.innerHTML = '<p class="lv-note">Type the secret key in the Leaves panel first.</p>'; return; }
   const f = data && data.films, list = filmList();
-  if (!list) { box.innerHTML = `<p class="lv-note">${f && f.error ? '<span class="lv-err">Could not read the Letterboxd watchlist.</span> ' : ''}${f ? '' : 'The script must be updated (release 14).'}</p>`; return; }
+  if (!list) { box.innerHTML = `<p class="lv-note">${f && f.error ? '<span class="lv-err">Could not read the Letterboxd watchlist.</span> ' : ''}${f ? '' : 'The script must be updated (release 16).'}</p>`; return; }
   if (!list.length) { box.innerHTML = '<p class="lv-note">The watchlist is empty, or it is not public.</p>'; return; }
   const row = (x, i) => `<div class="fl-row"><b>${i + 1}</b><a href="https://letterboxd.com/film/${encodeURIComponent(x.s)}/" target="_blank" rel="noopener">${esc(x.n)}</a>
     <span class="fl-btns"><button type="button" data-flmv="${i}" data-d="-1" aria-label="Move up"${i ? '' : ' disabled'}>▲</button><button type="button" data-flmv="${i}" data-d="1" aria-label="Move down"${i < list.length - 1 ? '' : ' disabled'}>▼</button>${i >= 5 ? `<button type="button" data-flmv="${i}" data-d="top" aria-label="Move to the top">Top</button>` : ''}</span></div>`;
@@ -404,7 +404,83 @@ document.addEventListener('click', e => {
   }, 1500);
 });
 
-renderLeaves(); renderClasses(); renderEvents(); renderFilms();
+/* ---------- 8. Payments: rent, wages, bills, premiums. Due in the next 7 days shows; the rest is in a fold. ---------- */
+const REPEAT = { M1: 'Every month', M3: 'Every 3 months', M6: 'Every 6 months', Y1: 'Every year', ONCE: 'One time' };
+const PAY_DAYS = 7;
+let pyOpen = false, pySure = null, pyForm = { name: '', amount: '', start: '', repeat: 'M1' }, pyBusy = false, pyMsg = '';
+document.addEventListener('toggle', e => { if (e.target.id === 'pyMore') pyOpen = e.target.open; }, true);
+function addMonths(ymd, n, day) {   // keeps the due day; a short month uses its last day
+  const y = Number(ymd.slice(0, 4)), m = Number(ymd.slice(5, 7)) - 1 + n, Y = y + Math.floor(m / 12), M = ((m % 12) + 12) % 12;
+  const last = new Date(Date.UTC(Y, M + 1, 0)).getUTCDate();
+  return `${Y}-${String(M + 1).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+function nextDue(p) {   // the first due date after the last paid one; null = nothing more to pay
+  const start = String(p.start || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return null;
+  const paid = String(p.paid || '').slice(0, 10), step = { M1: 1, M3: 3, M6: 6, Y1: 12 }[p.repeat];
+  if (!step) return paid >= start ? null : start;
+  const day = Number(start.slice(8, 10));
+  let d = start;
+  for (let i = 1; d <= paid && i < 2000; i++) d = addMonths(start, step * i, day);
+  return d;
+}
+const daysTo = d => Math.round((new Date(d + 'T12:00:00Z') - new Date(todayStr() + 'T12:00:00Z')) / 86400000);
+const money = v => v === '' || v == null || !isFinite(Number(v)) ? '' : '₹' + Number(v).toLocaleString('en-IN');
+function renderPay() {
+  const box = $('pyBox'); if (!box) return;
+  if (!key()) { box.innerHTML = '<p class="lv-note">Type the secret key in the Leaves panel first.</p>'; return; }
+  const raw = data && data.data && data.data.Payments;
+  if (!raw) { box.innerHTML = '<p class="lv-note">The script must be updated (release 16).</p>'; return; }
+  const list = raw.map(p => ({ p, d: nextDue(p) })).filter(x => x.d).sort((a, b) => a.d.localeCompare(b.d));
+  const soon = list.filter(x => daysTo(x.d) <= PAY_DAYS);
+  const when = n => n < 0 ? `<span class="py-late">${-n} day${n === -1 ? '' : 's'} late</span>` : n === 0 ? '<span class="py-late">Today</span>' : n === 1 ? 'Tomorrow' : `in ${n} days`;
+  const row = (x, full) => `<div class="py-row${daysTo(x.d) < 0 ? ' late' : ''}"><b>${nice(x.d)}</b><span class="py-n">${esc(x.p.name)}${x.p.amount !== '' ? ' · ' + money(x.p.amount) : ''}<small>${full ? esc(REPEAT[x.p.repeat] || '') + (x.p.paid ? ' · last paid for ' + nice(String(x.p.paid).slice(0, 10)) : '') : when(daysTo(x.d))}</small></span>
+    ${full ? `<button type="button" class="py-del${pySure === String(x.p.id) ? ' sure' : ''}" data-pydel="${esc(x.p.id)}">${pySure === String(x.p.id) ? 'Delete?' : '✕'}</button>` : `<button type="button" class="py-paid" data-paid="${esc(x.p.id)}"${pyBusy ? ' disabled' : ''}>Paid</button>`}</div>`;
+  if (!pyForm.start) pyForm.start = todayStr();
+  box.innerHTML = `${pyMsg ? `<p class="lv-err">${esc(pyMsg)}</p>` : ''}
+    ${soon.length ? soon.map(x => row(x, false)).join('') : `<p class="lv-note">Nothing due in the next ${PAY_DAYS} days.${list[0] ? ` Next: ${esc(list[0].p.name)}, ${nice(list[0].d)}.` : ''}</p>`}
+    <details class="fold" id="pyMore"${pyOpen ? ' open' : ''}><summary><span class="f-more">More</span><span class="f-less">Less</span></summary>
+    <h3 class="sec-h">All payments</h3>${list.map(x => row(x, true)).join('') || '<p class="lv-note">No payments yet.</p>'}
+    <h3 class="sec-h">Add a payment</h3>
+    <form id="pyForm" class="lv-form">
+      <label class="wide">Name<input id="pyName" type="text" maxlength="60" value="${esc(pyForm.name)}" required></label>
+      <label>First due date<input id="pyStart" type="date" value="${esc(pyForm.start)}" required></label>
+      <label>Repeat<select id="pyRepeat">${Object.entries(REPEAT).map(([k, v]) => `<option value="${k}"${pyForm.repeat === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="wide">Amount in ₹ (optional; leave empty if it changes)<input id="pyAmount" type="number" inputmode="decimal" min="0" value="${esc(pyForm.amount)}"></label>
+      <button class="text-btn wide" type="submit"${pyBusy ? ' disabled' : ''}>${pyBusy ? 'Saving…' : 'Save'}</button>
+    </form></details>`;
+}
+async function pySave(row) {
+  pyBusy = true; pyMsg = ''; renderPay();
+  try { await call({ action: 'save', tab: 'Payments', row }); await reload(); }
+  catch (err) { pyMsg = 'Could not save. Check the internet connection and try again.'; }
+  pyBusy = false; renderPay();
+}
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'pyForm') return;
+  e.preventDefault();
+  pyForm = { name: $('pyName').value.trim(), start: $('pyStart').value, repeat: $('pyRepeat').value, amount: $('pyAmount').value };
+  if (!pyForm.name || !pyForm.start) return;
+  const row = { name: pyForm.name, start: pyForm.start, repeat: pyForm.repeat, amount: pyForm.amount === '' ? '' : Number(pyForm.amount), paid: '' };
+  pyForm = { name: '', amount: '', start: '', repeat: pyForm.repeat };
+  pySave(row);
+});
+document.addEventListener('click', async e => {
+  const pb = e.target.closest('[data-paid]');
+  if (pb) {
+    const p = ((data && data.data && data.data.Payments) || []).find(x => String(x.id) === pb.dataset.paid); if (!p) return;
+    return pySave(Object.assign({}, p, { paid: nextDue(p) }));
+  }
+  const del = e.target.closest('[data-pydel]');
+  if (del) {
+    const id = del.dataset.pydel;
+    if (pySure !== id) { pySure = id; renderPay(); setTimeout(() => { if (pySure === id) { pySure = null; renderPay(); } }, 5000); return; }
+    pySure = null; pyBusy = true; renderPay();
+    try { await call({ action: 'delete', tab: 'Payments', id }); await reload(); } catch (err) { pyMsg = 'Could not delete. Check the internet connection.'; }
+    pyBusy = false; renderPay();
+  }
+});
+
+renderLeaves(); renderClasses(); renderEvents(); renderFilms(); renderPay();
 setInterval(() => { renderClasses(); if (!document.activeElement.closest('#evForm')) renderEvents(); }, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
 reload();
 // release 11: the Sheet data updates once a day at about 18:00 (and when you tap Refresh or save)
