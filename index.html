@@ -139,7 +139,7 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
     </section>
 
     <!-- Widget: college events (meetings, exam work, other) -->
-    <section class="widget widget-events" id="w-events" data-panel="events">
+    <section class="widget widget-events" id="w-events" data-panel="events" hidden><!-- hidden by Ritwik 2026-12-03; events still show in the Today view -->
       <div class="cap" style="--c:var(--c-orange,#f28c28)"><span class="grip" aria-hidden="true">⠿</span>College events</div>
       <div id="evBox"></div>
     </section>
@@ -148,6 +148,12 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
     <section class="widget widget-films" id="w-films" data-panel="films">
       <div class="cap" style="--c:#b99be8"><span class="grip" aria-hidden="true">⠿</span>Films to watch</div>
       <div id="flBox"></div>
+    </section>
+
+    <!-- Widget: tasks (Google Tasks, read by the Apps Script) -->
+    <section class="widget widget-tasks" id="w-tasks" data-panel="tasks">
+      <div class="cap" style="--c:#ffb3a7"><span class="grip" aria-hidden="true">⠿</span>Tasks</div>
+      <div id="tkBox"></div>
     </section>
 
     <!-- Widget: payments (rent, bills, premiums; data from the Google Sheet) -->

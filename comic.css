@@ -264,3 +264,9 @@ body.fit .today-view{flex:1;min-height:0;overflow:auto}
 .td-x small{display:block;font-weight:400;font-size:15px;color:var(--mute)}
 .td-row.past{opacity:.45}
 @media (max-width:900px){.hw-place{display:none}}
+/* release 20: tasks */
+.tk-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:2px dotted var(--rowline);padding:4px 0;font-size:17px}
+.tk-x{font-weight:700;min-width:0}
+.tk-x small{display:block;font-weight:400;font-size:14px;color:var(--mute)}
+.tk-done{min-height:44px;min-width:52px;border:3px solid var(--outline);border-radius:8px;background:#b8e0b0;color:#141414;font-size:18px;cursor:pointer}
+.tk-done.sure{background:var(--c-red);color:#fff;font:16px var(--cap-font)}

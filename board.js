@@ -124,14 +124,14 @@ async function reload() {
   state = 'loading'; renderLeaves();
   try {
     const j = await call({ action: 'read' });
-    data = { data: j.data, calendar: j.calendar, timetable: j.timetable, holidays: j.holidays, films: j.films, at: Date.now() }; set('data', data); state = 'ok'; errMsg = '';
+    data = { data: j.data, calendar: j.calendar, timetable: j.timetable, holidays: j.holidays, films: j.films, tasks: j.tasks, at: Date.now() }; set('data', data); state = 'ok'; errMsg = '';
   } catch (e) {
     state = 'err';
     badKey = String(e.message) === 'bad key';
     errMsg = 'No connection to the Google Sheet. The board shows the last saved data.';
   }
   if (state === 'ok') badKey = false;
-  renderLeaves(); renderClasses(); renderEvents(); renderFilms(); renderPay();
+  renderLeaves(); renderClasses(); renderEvents(); renderFilms(); renderPay(); renderTasks();
 }
 
 /* ---------- 2b. setup code (release 15). A Home Screen app on the iPad does NOT share storage with Safari.
@@ -492,6 +492,52 @@ document.addEventListener('click', async e => {
   }
 });
 
+/* ---------- 8b. Tasks (release 20): Google Tasks. Late and dated tasks first. Tap ✓ two times to mark a task as done. ---------- */
+let tkOpen = false, tkSure = null, tkBusy = false, tkMsg = '', tkForm = { title: '', due: '' };
+document.addEventListener('toggle', e => { if (e.target.id === 'tkMore') tkOpen = e.target.open; }, true);
+function renderTasks() {
+  const box = $('tkBox'); if (!box) return;
+  if (!key()) { box.innerHTML = '<p class="lv-note">Type the secret key in the Leaves panel first.</p>'; return; }
+  const tk = data && data.tasks;
+  if (!tk) { box.innerHTML = '<p class="lv-note">The script must be updated (release 20).</p>'; return; }
+  if (tk.error) { box.innerHTML = `<p class="lv-err">Could not read Google Tasks.</p><p class="lv-note">${esc(String(tk.error).slice(0, 120))}</p>`; return; }
+  const list = tk.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.title.localeCompare(b.title));
+  const t0 = todayStr();
+  const row = t => `<div class="tk-row"><span class="tk-x">${esc(t.title)}${t.due ? `<small class="${t.due < t0 ? 'py-late' : ''}">${t.due < t0 ? `${-daysTo(t.due)} days late` : t.due === t0 ? 'Today' : nice(t.due)}</small>` : ''}</span>
+    <button type="button" class="tk-done${tkSure === t.id ? ' sure' : ''}" data-tkdone="${esc(t.id)}" data-tklist="${esc(t.list)}"${tkBusy ? ' disabled' : ''}>${tkSure === t.id ? 'Done?' : '✓'}</button></div>`;
+  if (!tkForm.due) tkForm.due = '';
+  box.innerHTML = `${tkMsg ? `<p class="lv-err">${esc(tkMsg)}</p>` : ''}
+    ${list.length ? list.slice(0, 6).map(row).join('') : '<p class="lv-note">No open tasks. Well done!</p>'}
+    <details class="fold" id="tkMore"${tkOpen ? ' open' : ''}><summary><span class="f-more">More${list.length > 6 ? ` (${list.length - 6})` : ''}</span><span class="f-less">Less</span></summary>
+    ${list.slice(6).map(row).join('')}
+    <h3 class="sec-h">Add a task</h3>
+    <form id="tkForm" class="lv-form">
+      <label class="wide">Task<input id="tkTitle" type="text" maxlength="200" value="${esc(tkForm.title)}" required></label>
+      <label class="wide">Deadline (optional)<input id="tkDue" type="date" value="${esc(tkForm.due)}"></label>
+      <button class="text-btn wide" type="submit"${tkBusy ? ' disabled' : ''}>${tkBusy ? 'Saving…' : 'Save'}</button>
+    </form>
+    <p class="lv-note">The tasks come from Google Tasks. Add or change them in the Google Tasks app or in Google Calendar too.</p></details>`;
+}
+async function tkRun(body, failMsg) {
+  tkBusy = true; tkMsg = ''; renderTasks();
+  try { await call(body); await reload(); } catch (err) { tkMsg = failMsg; }
+  tkBusy = false; renderTasks();
+}
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'tkForm') return;
+  e.preventDefault();
+  const title = $('tkTitle').value.trim(), due = $('tkDue').value; if (!title) return;
+  tkForm = { title: '', due: '' };
+  tkRun({ action: 'taskAdd', title, due }, 'Could not save. Check the internet connection and try again.');
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-tkdone]'); if (!b) return;
+  const id = b.dataset.tkdone;
+  if (tkSure !== id) { tkSure = id; renderTasks(); setTimeout(() => { if (tkSure === id) { tkSure = null; renderTasks(); } }, 5000); return; }
+  tkSure = null;
+  tkRun({ action: 'taskDone', list: b.dataset.tklist, id }, 'Could not mark the task as done. Check the internet connection.');
+});
+
 /* ---------- 9. Today view (release 19): all dated items of today and tomorrow, in time order. The header icon switches views. ---------- */
 let todayOn = get('view') === 'today';
 const ymdIST = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
@@ -510,6 +556,8 @@ function itemsOn(ymd, isToday) {
     const d = nextDue(p); if (!d) return;
     if (d === ymd || (isToday && d < ymd)) out.push({ t: '', k: 'Payment', c: '#7fd1c7', x: p.name + (p.amount !== '' && p.amount != null ? ' · ' + money(p.amount) : ''), s: d < ymd ? `${-daysTo(d)} days late` : 'Due' });
   });
+  ((data && Array.isArray(data.tasks)) ? data.tasks : []).filter(t => t.due && (t.due === ymd || (isToday && t.due < ymd)))
+    .forEach(t => out.push({ t: '', k: 'Task', c: '#ffb3a7', x: t.title, s: t.due < ymd ? `${-daysTo(t.due)} days late` : '' }));
   (window.mdUpcoming || []).filter(e => ymdIST(new Date(e.date)) === ymd)
     .forEach(e => out.push({ t: hmIST(new Date(e.date)), k: 'Football', c: '#8fd18a', x: `${e.home.name} v ${e.away.name}`, s: e.comp }));
   return out.sort((a, b) => (a.t || '').localeCompare(b.t || ''));
@@ -537,7 +585,7 @@ document.addEventListener('click', e => {
 document.addEventListener('md:football', () => { if (todayOn) renderToday(); });
 const _rl = renderLeaves; renderLeaves = function () { _rl(); renderToday(); };
 
-renderLeaves(); renderClasses(); renderEvents(); renderFilms(); renderPay();
+renderLeaves(); renderClasses(); renderEvents(); renderFilms(); renderPay(); renderTasks();
 setInterval(() => { renderToday(); renderClasses(); if (!document.activeElement.closest('#evForm')) renderEvents(); }, 60000);   // switches to Tomorrow at 18:00 and back to Today at midnight
 reload();
 // release 11: the Sheet data updates once a day at about 18:00 (and when you tap Refresh or save)
