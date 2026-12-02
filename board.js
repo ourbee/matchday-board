@@ -404,7 +404,7 @@ document.addEventListener('click', e => {
   }, 1500);
 });
 
-/* ---------- 8. Payments: rent, wages, bills, premiums. Due in the next 7 days shows; the rest is in a fold. ---------- */
+/* ---------- 8. Payments: rent, wages, bills, premiums. The next 3 payments show; the rest is in a fold. ---------- */
 const REPEAT = { M1: 'Every month', M3: 'Every 3 months', M6: 'Every 6 months', Y1: 'Every year', ONCE: 'One time' };
 const PAY_DAYS = 7;
 let pyOpen = false, pySure = null, pyForm = { name: '', amount: '', start: '', repeat: 'M1' }, pyBusy = false, pyMsg = '';
@@ -431,13 +431,13 @@ function renderPay() {
   const raw = data && data.data && data.data.Payments;
   if (!raw) { box.innerHTML = '<p class="lv-note">The script must be updated (release 16).</p>'; return; }
   const list = raw.map(p => ({ p, d: nextDue(p) })).filter(x => x.d).sort((a, b) => a.d.localeCompare(b.d));
-  const soon = list.filter(x => daysTo(x.d) <= PAY_DAYS);
+  const soon = list.filter((x, i) => i < 3 || daysTo(x.d) < 0);   // release 17: the next 3 payments, and every late one
   const when = n => n < 0 ? `<span class="py-late">${-n} day${n === -1 ? '' : 's'} late</span>` : n === 0 ? '<span class="py-late">Today</span>' : n === 1 ? 'Tomorrow' : `in ${n} days`;
   const row = (x, full) => `<div class="py-row${daysTo(x.d) < 0 ? ' late' : ''}"><b>${nice(x.d)}</b><span class="py-n">${esc(x.p.name)}${x.p.amount !== '' ? ' · ' + money(x.p.amount) : ''}<small>${full ? esc(REPEAT[x.p.repeat] || '') + (x.p.paid ? ' · last paid for ' + nice(String(x.p.paid).slice(0, 10)) : '') : when(daysTo(x.d))}</small></span>
     ${full ? `<button type="button" class="py-del${pySure === String(x.p.id) ? ' sure' : ''}" data-pydel="${esc(x.p.id)}">${pySure === String(x.p.id) ? 'Delete?' : '✕'}</button>` : `<button type="button" class="py-paid" data-paid="${esc(x.p.id)}"${pyBusy ? ' disabled' : ''}>Paid</button>`}</div>`;
   if (!pyForm.start) pyForm.start = todayStr();
   box.innerHTML = `${pyMsg ? `<p class="lv-err">${esc(pyMsg)}</p>` : ''}
-    ${soon.length ? soon.map(x => row(x, false)).join('') : `<p class="lv-note">Nothing due in the next ${PAY_DAYS} days.${list[0] ? ` Next: ${esc(list[0].p.name)}, ${nice(list[0].d)}.` : ''}</p>`}
+    ${soon.length ? soon.map(x => row(x, false)).join('') : '<p class="lv-note">No payments yet.</p>'}
     <details class="fold" id="pyMore"${pyOpen ? ' open' : ''}><summary><span class="f-more">More</span><span class="f-less">Less</span></summary>
     <h3 class="sec-h">All payments</h3>${list.map(x => row(x, true)).join('') || '<p class="lv-note">No payments yet.</p>'}
     <h3 class="sec-h">Add a payment</h3>
