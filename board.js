@@ -177,19 +177,20 @@ function renderLeaves() {
   }
   const rows = ((data && data.data && data.data.Leaves) || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const sy = serviceYearStart(todayStr());
-  const inYear = rows.filter(r => String(r.date) >= sy);
+  const jan1 = todayStr().slice(0, 4) + '-01-01';   // CL is counted per calendar year
+  const inYear = rows.filter(r => String(r.date) >= (jan1 < sy ? jan1 : sy));
   const sum = (list, t) => list.filter(r => r.type === t).reduce((s, r) => s + num(r.days), 0);
-  const clTaken = sum(inYear, 'CL'), elTaken = sum(inYear, 'EL');
+  const clTaken = sum(rows.filter(r => String(r.date) >= jan1), 'CL'), elTaken = sum(rows.filter(r => String(r.date) >= sy), 'EL');
   const comp = sum(rows, 'COMP_EARNED') - sum(rows, 'COMP_USED');
   const syEnd = `${Number(sy.slice(0, 4)) + 1}-09-26`;
-  // EL left: 15 a year (service years that start before 27 Sep 2026), 30 a year after; credited on 27 Sep; unused EL carries over; upper limit 300.
+  // EL left: 15 a year (service years 2019..2025), 30 a year after; credited on 27 Sep; unused EL carries over; upper limit 300.
   // An "EL balance (office figure)" row sets the balance on its date; later credits and later EL are counted from there.
   const bal = rows.filter(r => r.type === 'EL_BAL').sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
   let elLeft = bal ? num(bal.days) : 0, from = bal ? String(bal.date) : '2019-09-27';
   const elRows = rows.filter(r => r.type === 'EL');
   for (let y = 2019; `${y}-09-27` <= todayStr(); y++) {
     const st = `${y}-09-27`, en = `${y + 1}-09-27`;
-    if (bal ? st > from : true) elLeft = Math.min(300, elLeft + (y < 2025 ? 15 : 30));
+    if (bal ? st > from : true) elLeft = Math.min(300, elLeft + (y < 2026 ? 15 : 30));
     elLeft -= elRows.filter(r => String(r.date) >= st && String(r.date) < en && (!bal || String(r.date) > from)).reduce((t, r) => t + num(r.days), 0);
   }
   if (!form.date) form.date = todayStr();
@@ -201,7 +202,7 @@ function renderLeaves() {
       <div style="--lc:${COLOURS.COMP_USED}"><span>Comp off</span><b>${fmtDays(comp)}</b></div>
     </div>
     <details class="fold" id="lvMore"${lvOpen ? ' open' : ''}><summary><span class="f-more">More</span><span class="f-less">Less</span></summary>
-    <p class="lv-note">Service year: ${nice(sy)} to ${nice(syEnd)}. EL taken this year: ${fmtDays(elTaken)}. EL: 15 a year until Sep 2025, then 30; unused EL carries over (limit 300). To match the office record, add “EL balance (office figure)”.</p>
+    <p class="lv-note">Service year: ${nice(sy)} to ${nice(syEnd)}. EL taken this year: ${fmtDays(elTaken)}. CL: 14 a calendar year. EL: 15 a year until Sep 2026, then 30; unused EL carries over (limit 300). To match the office record, add “EL balance (office figure)”.</p>
     <h3 class="sec-h">Add a leave</h3>
     <form id="lvForm" class="lv-form">
       <label>Date<input id="lvDate" type="date" value="${esc(form.date)}" required></label>
@@ -210,7 +211,7 @@ function renderLeaves() {
       <label>Note (optional)<input id="lvNotes" type="text" value="${esc(form.notes)}" maxlength="80"></label>
       <button class="text-btn wide" type="submit"${state === 'saving' ? ' disabled' : ''}>${state === 'saving' ? 'Saving…' : 'Save'}</button>
     </form>
-    <h3 class="sec-h">This service year</h3>
+    <h3 class="sec-h">Recent leaves</h3>
     <div class="lv-list">${inYear.length ? inYear.map(r => `<div class="lv-row"><b>${nice(r.date)}</b><span class="ty" style="--lc:${COLOURS[r.type] || '#eee'}">${esc(TYPES[r.type] || r.type)}</span>
       <span>${fmtDays(num(r.days))} day${num(r.days) === 1 ? '' : 's'}${r.notes ? ' · ' + esc(r.notes) : ''}</span>
       <button type="button" data-del="${esc(r.id)}" class="${sureId === String(r.id) ? 'sure' : ''}">${sureId === String(r.id) ? 'Delete?' : '✕'}</button></div>`).join('') : '<p class="lv-note">No leave in this service year.</p>'}</div>
