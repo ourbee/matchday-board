@@ -23,13 +23,18 @@ let favs = store.get('favs', []);           // teams I follow: [{id,name,logo,le
 let comps = store.get('comps', []);         // whole competitions I follow: [{id,name}]
 // auto: manual = only when I tap Refresh or change teams | open = also when the app opens | live = also every minute during a match | 3h = every 3 hours
 let opts = Object.assign({ days: 14, clock: '24', night: true, theme: 'light', scope: 'all', auto: 'daily', rem: [], tab: 'matches', panel: 'football', wxAuto: 'hourly' }, store.get('opts', {}));
+if (!opts.r21) { if (opts.theme === 'light') opts.theme = 'system'; if (opts.saver == null) opts.saver = true; opts.r21 = true; store.set('opts', opts); }
 if (!opts.r11) { if (opts.auto === 'manual') opts.auto = 'daily'; opts.r11 = true; store.set('opts', opts); }   // release 11: daily 6 pm update
 // the last 18:00 in Kolkata (as a time stamp); data older than this is refreshed by the daily update
+// release 21: two update times a day, 00:00 and 18:00 Kolkata; returns the latest one that has passed
 function last6pm() {
   const now = new Date(), ist = new Date(now.getTime() + 330 * 60000);
-  const d = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 18) - 330 * 60000;
-  return d <= now.getTime() ? d : d - 864e5;
+  const mid = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 330 * 60000, six = mid + 18 * 3600000;
+  return six <= now.getTime() ? six : mid;
 }
+// write HTML only when it changed (stops the flash of team names and crests every minute)
+function setHTML(el, h) { if (!el || (el.__h === h && el.__out === el.innerHTML)) return; el.__h = h; el.innerHTML = h; el.__out = el.innerHTML; }
+window.mdSetHTML = setHTML;
 window.mdLast6pm = last6pm;
 let formCache = store.get('form', {});      // { teamId: { t, last: [last finished matches], cs: { slug: latest stage in that competition } } }
 let tableCache = store.get('tables', {});   // { slug: { t, none, name, season, groups: [{name, rows}] } }
@@ -71,8 +76,10 @@ function countdown(ms) {
 function tickClock() {
   const now = new Date();
   const parts = now.toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: opts.clock === '12' }).split(/\s+/);
-  $('time').innerHTML = esc(parts[0]) + (parts[1] ? `<small>${esc(parts[1].toUpperCase())}</small>` : '');
-  $('date').textContent = now.toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
+  setHTML($('time'), esc(parts[0]) + (parts[1] ? `<small>${esc(parts[1].toUpperCase())}</small>` : ''));
+  const dt = now.toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
+  if ($('date').textContent !== dt) $('date').textContent = dt;
+  document.body.classList.toggle('saver', !!opts.saver);
   const h = hourOf(now);
   $('dim').classList.toggle('on', !!opts.night && (h >= 23 || h < 7));
   applyTheme(h);
@@ -80,8 +87,11 @@ function tickClock() {
 }
 
 /* ---------- light / dark ---------- */
+const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
+sysDark.addEventListener && sysDark.addEventListener('change', () => tickClock());
 function applyTheme(h) {
-  const t = opts.theme === 'auto' ? ((h >= 18 || h < 7) ? 'dark' : 'light') : (opts.theme === 'dark' ? 'dark' : 'light');
+  const t = opts.theme === 'auto' ? ((h >= 18 || h < 7) ? 'dark' : 'light')
+    : opts.theme === 'system' ? (sysDark.matches ? 'dark' : 'light') : (opts.theme === 'dark' ? 'dark' : 'light');
   if (document.documentElement.dataset.theme !== t) {
     document.documentElement.dataset.theme = t;
     const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'dark' ? '#0a1f16' : '#f3f6f1';
@@ -407,9 +417,9 @@ function render(errMsg) {
   // first part: the matches of the next 3 days (at least 3 matches); the hero match is not repeated. The rest goes in the fold.
   // release 7: the next 3 matches only (the next match is a normal row); the rest goes in the fold
   const list = upcoming, n = Math.min(3, list.length);
-  $('fixtures').innerHTML = !has ? '' : list.length ? renderRows(list.slice(0, n), false) : `<p class="none">${none}</p>`;
-  $('fixturesMore').innerHTML = list.length > n ? '<div class="list-head"><h2>Later</h2></div>' + renderRows(list.slice(n), false) : '';
-  $('results').innerHTML = past.length ? renderRows(past, true) : `<p class="none">No results in the last ${RESULTS_DAYS} days.</p>`;
+  setHTML($('fixtures'), !has ? '' : list.length ? renderRows(list.slice(0, n), false) : `<p class="none">${none}</p>`);
+  setHTML($('fixturesMore'), list.length > n ? '<div class="list-head"><h2>Later</h2></div>' + renderRows(list.slice(n), false) : '');
+  setHTML($('results'), past.length ? renderRows(past, true) : `<p class="none">No results in the last ${RESULTS_DAYS} days.</p>`);
   $('resultsBox').hidden = !has;
   const st = $('status'), old = lastOk && now - lastOk > 3 * 3600000;
   st.classList.toggle('err', !!lastErr || !!old);
@@ -426,7 +436,7 @@ function renderScope() {
 }
 function tickCountdown() {
   const c = document.getElementById('countdown');
-  if (c) c.textContent = countdown(Number(c.dataset.t) - Date.now());
+  if (c) { const v = countdown(Number(c.dataset.t) - Date.now()); if (c.textContent !== v) c.textContent = v; }
 }
 
 /* ---------- tabs: Matches | Tables | Recent form ---------- */
@@ -554,7 +564,7 @@ function checkReminders() {
 /* ---------- weather (Open-Meteo: free, no key) ---------- */
 const WX_URL = 'https://api.open-meteo.com/v1/forecast';
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
-const WX_STALE = 3 * 60 * 60000 - 5 * 60000;   // weather: every 3 hours
+const WX_STALE = 3 * 60 * 60000 - 5 * 60000;   // (old) weather: every 3 hours; release 21 uses the 00:00 / 18:00 times
 let places = store.get('places', [{ name: 'Kolkata', admin: 'West Bengal', country: 'India', lat: 22.5626, lon: 88.363 }]);
 let wxCache = store.get('wx', {});          // { 'lat,lon': { t, cur, h, d } }
 const pKey = p => Number(p.lat).toFixed(2) + ',' + Number(p.lon).toFixed(2);
@@ -595,7 +605,7 @@ async function refreshWeather(force) {
   wxBusy = true;
   if (opts.panel === 'weather') $('refreshBtn').classList.add('spin');
   const now = Date.now();
-  const need = places.filter(p => { const c = wxCache[pKey(p)]; return force || !c || now - c.t >= WX_STALE; });
+  const need = places.filter(p => { const c = wxCache[pKey(p)]; return force || !c || c.t < last6pm(); });
   const res = await pool(need, 3, fetchWeather);
   res.forEach((v, i) => { if (v) wxCache[pKey(need[i])] = v; });
   for (const k of Object.keys(wxCache)) if (!places.some(p => pKey(p) === k)) delete wxCache[k];
@@ -777,7 +787,7 @@ function fillLeagueSelect() {
 }
 let dirty = false;
 async function openDrawer() {
-  $('optDays').value = String(opts.days); $('optClock').value = opts.clock; $('optNight').checked = !!opts.night;
+  $('optSaver').checked = !!opts.saver; $('optDays').value = String(opts.days); $('optClock').value = opts.clock; $('optNight').checked = !!opts.night;
   $('optTheme').value = opts.theme; $('optAuto').value = opts.auto;
   document.querySelectorAll('#remBox input').forEach(i => { i.checked = (opts.rem || []).includes(Number(i.value)); });
   renderMyTeams();
@@ -822,6 +832,7 @@ $('myComps').addEventListener('click', e => {
 });
 $('optDays').addEventListener('change', e => { opts.days = Number(e.target.value); store.set('opts', opts); dirty = true; });
 $('optClock').addEventListener('change', e => { opts.clock = e.target.value; store.set('opts', opts); tickClock(); });
+$('optSaver').addEventListener('change', e => { opts.saver = e.target.checked; store.set('opts', opts); tickClock(); });
 $('optNight').addEventListener('change', e => { opts.night = e.target.checked; store.set('opts', opts); tickClock(); });
 $('optTheme').addEventListener('change', e => { opts.theme = e.target.value; store.set('opts', opts); tickClock(); });
 $('optAuto').addEventListener('change', e => { opts.auto = e.target.value; store.set('opts', opts); scheduleLive(); scheduleAuto(); });
@@ -888,7 +899,7 @@ function scheduleAuto() {
 }
 // every 15 minutes nudge the layout a couple of pixels (protects OLED screens)
 let shift = 0;
-setInterval(() => { shift = (shift + 1) % 4; $('app').style.transform = `translate(${[0, 2, 0, -2][shift]}px, ${[0, 0, 2, 0][shift]}px)`; }, 15 * 60000);
+setInterval(() => { if (opts.saver) return; shift = (shift + 1) % 4; $('app').style.transform = `translate(${[0, 2, 0, -2][shift]}px, ${[0, 0, 2, 0][shift]}px)`; }, 15 * 60000);
 // re-render once a minute so "Today/Tomorrow" and finished matches roll over
 setInterval(() => { if ($('drawer').hidden) render(); }, 60000);
 scheduleAuto();

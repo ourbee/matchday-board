@@ -362,8 +362,8 @@ function renderClasses() {
   const today = todayStr();
   const clView = clViewNow();
   const body = clView === 'today' ? dayBlock(today, 'Today (' + wd(today) + ')') : dayBlock(addDays(today, 1), 'Tomorrow (' + wd(addDays(today, 1)) + ')');
-  box.innerHTML = `<div class="seg cl-seg">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-    ${body}${nextHoliday()}`;
+  window.mdSetHTML(box, `<div class="seg cl-seg">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button type="button" data-clv="${k}" class="${clView === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+    ${body}${nextHoliday()}`);
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-clv]'); if (b) { clManual = { v: b.dataset.clv, p: period() }; set('clManual', clManual); renderClasses(); } });
 
@@ -575,8 +575,8 @@ function renderToday() {
       `<div class="td-row${isToday && i.t && i.t < nowHM ? ' past' : ''}"><b>${esc(i.t || 'All day')}</b><span class="td-k" style="--lc:${i.c}">${esc(i.k)}</span><span class="td-x">${esc(i.x)}${i.s ? `<small>${esc(i.s)}</small>` : ''}</span></div>`).join('')
       : '<p class="lv-note">Nothing on this day.</p>'}</div>`;
   };
-  v.innerHTML = (key() ? '' : '<p class="lv-note">Type the secret key in the Leaves panel to see classes, events and payments.</p>')
-    + `<div class="td-cols">${day(t, `Today (${wd(t)})`, true)}${day(tm, `Tomorrow (${wd(tm)})`, false)}</div>`;
+  window.mdSetHTML(v, (key() ? '' : '<p class="lv-note">Type the secret key in the Leaves panel to see classes, events and payments.</p>')
+    + `<div class="td-cols">${day(t, `Today (${wd(t)})`, true)}${day(tm, `Tomorrow (${wd(tm)})`, false)}</div>`);
 }
 document.addEventListener('click', e => {
   if (!e.target.closest('#todayBtn')) return;
@@ -611,7 +611,7 @@ function drawHeaderWx(v) {
     <span class="hw-h">💧${Math.round(v.h)}%</span><span class="hw-aqi" style="--aq:${q[2]}" title="${q[1]}">AQI ${Math.round(v.aqi)}</span>`;
 }
 const HW_MS = 3 * 60 * 60000 - 5 * 60000;   // header weather: every 3 hours
-const hwOld = () => { const v = get('hdrwx'); return !v || !v.at || Date.now() - v.at > HW_MS || v.name !== ((get('places') || [])[0] || { name: 'Kolkata' }).name; };
+const hwOld = () => { const v = get('hdrwx'); return !v || !v.at || v.at < window.mdLast6pm() || v.name !== ((get('places') || [])[0] || { name: 'Kolkata' }).name; };
 drawHeaderWx(get('hdrwx')); if (hwOld()) headerWx();
 setInterval(() => { if (!document.hidden && hwOld()) headerWx(); }, 60000);
 

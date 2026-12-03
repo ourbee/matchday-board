@@ -127,7 +127,7 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
           <div id="wxHint" class="hint"></div>
           <div id="wxResults" class="team-grid"></div>
           <label class="opt"><span>Update the weather</span>
-            <select id="wxAuto"><option value="hourly">Every 3 hours</option><option value="manual">Only when I tap Refresh</option></select></label>
+            <select id="wxAuto"><option value="hourly">Two times a day: midnight and 6 pm</option><option value="manual">Only when I tap Refresh</option></select></label>
           <p class="fine">Weather data: Open-Meteo. Times for each place are the local time of that place. The first place is the main place.</p>
         </div>
       </details>
@@ -222,14 +222,15 @@ try{var o=JSON.parse(localStorage.getItem('md_opts')||'{}'),t=o.theme||'light';i
         <select id="optDays"><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
       </label>
       <label class="opt"><span>Colours</span>
-        <select id="optTheme"><option value="light">Light (bright)</option><option value="dark">Dark</option><option value="auto">Automatic (dark from 6 pm to 7 am)</option></select>
+        <select id="optTheme"><option value="system">Automatic (follow the iPad setting)</option><option value="light">Light (bright)</option><option value="dark">Dark</option><option value="auto">Automatic (dark from 6 pm to 7 am)</option></select>
       </label>
       <label class="opt"><span>Update the scores</span>
-        <select id="optAuto"><option value="daily">Once a day, at about 6 pm</option><option value="manual">Only when I tap Refresh or change teams</option><option value="open">Also when the app opens (if data is 3 hours old)</option><option value="live">Also every minute during a live match</option><option value="3h">Every 3 hours</option></select>
+        <select id="optAuto"><option value="daily">Two times a day: midnight and 6 pm</option><option value="manual">Only when I tap Refresh or change teams</option><option value="open">Also when the app opens (if data is 3 hours old)</option><option value="live">Also every minute during a live match</option><option value="3h">Every 3 hours</option></select>
       </label>
       <label class="opt"><span>Clock</span>
         <select id="optClock"><option value="24">24-hour</option><option value="12">12-hour</option></select>
       </label>
+      <label class="opt check"><input id="optSaver" type="checkbox"><span>Battery saver (no animations, no screen shift)</span></label>
       <label class="opt check"><input id="optNight" type="checkbox"><span>Dim the screen between 11 pm and 7 am</span></label>
     </div>
     <p class="fine">Match data: ESPN's public scores feed. All times are Kolkata time.</p>
